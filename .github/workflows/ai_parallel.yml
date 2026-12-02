@@ -15,7 +15,9 @@ permissions:
   contents: write
   actions: write
 
-concurrency: ai-attacker
+concurrency:
+  group: ai-attacker
+  cancel-in-progress: true   # starting this stops the older one-at-a-time run
 
 jobs:
   prep:
