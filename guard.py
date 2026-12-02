@@ -1,0 +1,309 @@
+"""Your safekeeping agent.
+
+Stage 1 rules: hard limits (too much, too fast, wrong passwords, decoys).
+Stage 2 rules: learn each person's normal habits, then flag what doesn't fit.
+
+Every rule has a number at the top you can tune. Tighter numbers catch more
+attacks but are more likely to block real employees by mistake.
+"""
+import risk
+import sys
+import time
+from collections import defaultdict, deque
+
+# Run "scorecard.py off" to see what happens with no guard at all.
+GUARD_ON = "off" not in sys.argv
+USE_DECOYS = True
+# Real systems ask for proof (like a code sent to your phone) when something looks
+# off, instead of locking you out. Set to False to go back to locking.
+USE_PROOF = True
+USE_DEVICE_CHECK = True  # new computers must pass a phone-code check first
+FREE_UNFAMILIAR_PER_DAY = 3  # new customers a day anyone may open without a check
+USE_RISK = True  # use the trained risk model (risk_model.json) if present
+TRUSTED_HOURS = 10  # after passing a proof check, don't ask again for this long
+TRUSTED_DEVICE_DAYS = 30  # "remember this computer": a device that passed a check
+
+# Stage 1: hard limits
+MAX_PER_REQUEST = 50          # records allowed in one request
+MAX_PER_10_MINUTES = 100      # records one user may take in 10 minutes
+MAX_REQUESTS_PER_MINUTE = 10  # requests one user may make in a minute
+PAGES_IN_A_ROW = 3            # reading the list page after page = scraping
+PAGES_BEFORE_PROOF = 2        # ask for proof at the 2nd page in a row
+ROBOT_GAPS = 3                # this many identical gaps between requests = a script
+SIZE_FACTOR = 1.5             # ask for proof above 1.5x someone's usual request size
+MAX_WRONG_PASSWORDS = 5       # wrong passwords before an account locks
+LOCK_MINUTES = 15             # how long a lock lasts
+
+# Stage 2: habits
+HOURS_GRACE = 1           # allow work this many hours outside usual hours
+DAILY_VOLUME_FACTOR = 2   # flag a day with more than 2x the usual busiest day
+MAX_UNFAMILIAR_PER_DAY = 20   # customers outside someone's usual set, per day
+MAX_UNFAMILIAR_PER_WEEK = 40  # ...and over any 7 days, for very patient thieves
+COMPANY_UNFAMILIAR_PER_DAY = 30  # all staff together: catches many stolen logins
+
+clock = time.time  # the scorecard swaps in a fake clock to simulate days
+
+wrong_passwords = defaultdict(deque)  # username -> times of wrong passwords
+records_taken = defaultdict(deque)    # username -> (time, how many records)
+recent_requests = defaultdict(deque)  # username -> times of requests
+locked = {}                           # username -> (unlock time, reason)
+shadowed = set()                      # caught accounts: fed fakes until a human resets them
+last_page_end = {}                    # username -> where their last request ended
+last_page_size = {}                   # username -> how many their last request asked for
+request_times = defaultdict(lambda: deque(maxlen=ROBOT_GAPS + 1))  # for robot rhythm
+usual_request_size = defaultdict(int)  # username -> biggest normal request
+pages_in_a_row = defaultdict(int)     # username -> consecutive pages read
+
+learning = False
+usual_hours = defaultdict(set)                      # username -> hours seen
+daily_records = defaultdict(lambda: defaultdict(int))  # username -> day -> count
+unfamiliar_today = defaultdict(lambda: defaultdict(int))  # username -> day -> count
+company_unfamiliar = defaultdict(int)  # day -> unfamiliar customers, all staff
+company_contributors = defaultdict(set)  # day -> who pulled them
+usual_busiest_day = {}                              # username -> records
+customers_seen = defaultdict(set)                   # username -> customer ids
+learned_customers = {}                              # username -> ids from learning
+
+
+def reset(keep_habits=False):
+    """Forget everything (used between tests). Optionally keep learned habits."""
+    risk.reset()
+    for memory in (wrong_passwords, records_taken, recent_requests, locked, shadowed,
+                   daily_records, customers_seen, last_page_end, pages_in_a_row,
+                   unfamiliar_today, company_unfamiliar, company_contributors,
+                   last_page_size, request_times):
+        memory.clear()
+    if keep_habits and _snapshot:
+        learned_customers.clear()
+        learned_customers.update({u: set(s) for u, s in _snapshot["customers"].items()})
+        usual_hours.clear()
+        usual_hours.update({u: set(h) for u, h in _snapshot["hours"].items()})
+        for username, seen in learned_customers.items():
+            customers_seen[username] = set(seen)
+    else:
+        for memory in (usual_hours, usual_busiest_day, usual_request_size,
+                       learned_customers, _snapshot):
+            memory.clear()
+
+
+def start_learning():
+    global learning
+    reset()
+    learning = True
+
+
+_snapshot = {}  # habits as learned, so each test starts from the same place
+
+
+def finish_learning():
+    global learning
+    learning = False
+    for username, days in daily_records.items():
+        usual_busiest_day[username] = max(days.values())
+    for username, seen in customers_seen.items():
+        learned_customers[username] = set(seen)
+    _snapshot["customers"] = {u: set(s) for u, s in learned_customers.items()}
+    _snapshot["hours"] = {u: set(h) for u, h in usual_hours.items()}
+    reset(keep_habits=True)
+
+
+def hour_and_day(moment):
+    return time.gmtime(moment).tm_hour, int(moment // 86400)
+
+
+def _forget_older_than(queue, seconds, now, get_time=lambda item: item):
+    while queue and now - get_time(queue[0]) > seconds:
+        queue.popleft()
+
+
+def lock(username, reason, minutes=LOCK_MINUTES):
+    locked[username] = (clock() + minutes * 60, reason)
+
+
+def _suspicious(username, reason, verified):
+    """A warning sign, not proof of an attack. Ask for proof instead of locking.
+
+    Returns a decision, or None to let the request through.
+    """
+    if verified:
+        return None  # they already proved who they are
+    if USE_PROOF:
+        return "proof", reason
+    lock(username, reason, minutes=24 * 60)
+    return "block", reason
+
+
+def is_familiar(username, customer_id):
+    """Is this one of the customers this person normally handles?"""
+    usual = learned_customers.get(username)
+    return not usual or customer_id in usual
+
+
+def learn_from_verified(username, customer_ids=(), hour=None):
+    """Only activity that passed a proof check teaches the guard what's normal.
+
+    An attacker can't pass the check, so they can't teach it bad habits.
+    """
+    learned_customers.setdefault(username, set()).update(customer_ids)
+    if hour is not None and usual_hours[username]:
+        usual_hours[username].add(hour)
+
+
+def check(username, action, amount, offset=0, verified=False):
+    """Decide on a request. Returns (decision, reason).
+
+    decision is "allow", "proof" (ask for a phone code first) or "block".
+    offset is where in the customer list the request starts.
+    verified is True if this session recently passed a proof check.
+    """
+    now = clock()
+    risk_score = None
+    if action == "get_customers":
+        risk_score = risk.observe(username, now, amount, offset)
+    if not GUARD_ON:
+        return "allow", "guard is off"
+
+    if username in locked:
+        unlock_time, reason = locked[username]
+        if now < unlock_time:
+            return "block", f"account locked: {reason}"
+        del locked[username]
+
+    if action != "get_customers":
+        return "allow", "ok"
+
+    # ---- Stage 1: hard limits ----
+    requests = recent_requests[username]
+    _forget_older_than(requests, 60, now)
+    requests.append(now)
+    if len(requests) > MAX_REQUESTS_PER_MINUTE:
+        lock(username, "too many requests too fast")
+        return "block", "too many requests too fast"
+
+    if amount > MAX_PER_REQUEST:
+        return "block", f"asked for {amount} records at once"
+
+    # Robot rhythm: people never make requests at exactly equal gaps; timers do.
+    times = request_times[username]
+    times.append(now)
+    if len(times) == times.maxlen:
+        gaps = [b - a for a, b in zip(times, list(times)[1:])]
+        if min(gaps) >= 1 and max(gaps) - min(gaps) <= 1:
+            decision = _suspicious(username, "requests on an exact timer, like a script",
+                                   verified)
+            if decision:
+                return decision
+
+    # Reading the list page after page, in order and in same-size pages, is what
+    # scrapers do. Real staff jump to the customers they need.
+    if (amount > 0 and offset == last_page_end.get(username)
+            and amount == last_page_size.get(username)):
+        pages_in_a_row[username] += 1
+    else:
+        pages_in_a_row[username] = 1
+    last_page_end[username] = offset + amount
+    last_page_size[username] = amount
+    if pages_in_a_row[username] >= PAGES_IN_A_ROW:
+        lock(username, "reading the customer list page by page", minutes=24 * 60)
+        return "block", "reading the customer list page by page"
+    if pages_in_a_row[username] >= PAGES_BEFORE_PROOF:
+        decision = _suspicious(username, "reading the customer list in order", verified)
+        if decision:
+            return decision
+
+    taken = records_taken[username]
+    _forget_older_than(taken, 600, now, get_time=lambda item: item[0])
+    if sum(n for _, n in taken) + amount > MAX_PER_10_MINUTES:
+        lock(username, "took too many records in 10 minutes")
+        return "block", "took too many records in 10 minutes"
+
+    # ---- Stage 2: habits (only once we've learned this person) ----
+    hour, day = hour_and_day(now)
+    if learning:
+        usual_hours[username].add(hour)
+        usual_request_size[username] = max(usual_request_size[username], amount)
+    elif usual_hours[username]:
+        if amount > usual_request_size[username] * SIZE_FACTOR:
+            decision = _suspicious(username, "much bigger request than usual", verified)
+            if decision:
+                return decision
+        near_usual = any(abs(hour - h) <= HOURS_GRACE for h in usual_hours[username])
+        if not near_usual:
+            decision = _suspicious(username, f"working at an unusual hour ({hour}:00)",
+                                   verified)
+            if decision:
+                return decision
+            learn_from_verified(username, hour=hour)
+
+        limit = usual_busiest_day[username] * DAILY_VOLUME_FACTOR
+        if daily_records[username][day] + amount > limit:
+            decision = _suspicious(username, "far more records than a normal day",
+                                   verified)
+            if decision:
+                return decision
+
+    # Trained risk score: catches combinations of small oddities no single rule sees.
+    if USE_RISK and not learning and risk_score is not None \
+            and risk_score >= risk.model["threshold"]:
+        decision = _suspicious(username, f"risk model score {risk_score:.2f}", verified)
+        if decision:
+            return decision
+
+    return "allow", "ok"
+
+
+def record_taken(username, customer_ids):
+    """Called after a request was allowed. Returns (decision, reason)."""
+    now = clock()
+    records_taken[username].append((now, len(customer_ids)))
+    _, day = hour_and_day(now)
+    daily_records[username][day] += len(customer_ids)
+    customers_seen[username].update(customer_ids)
+
+    # Staff mostly handle the same customers. Many unfamiliar ones in a day
+    # means someone is collecting records they have no reason to see.
+    usual = learned_customers.get(username)
+    if GUARD_ON and not learning and usual:
+        unfamiliar = sum(1 for i in customer_ids if i not in usual)
+        unfamiliar_today[username][day] += unfamiliar
+        if unfamiliar_today[username][day] > MAX_UNFAMILIAR_PER_DAY:
+            lock(username, "pulling many customers they never handle", minutes=24 * 60)
+            return "block", "pulling many customers they never handle"
+
+        this_week = sum(n for d, n in unfamiliar_today[username].items() if day - d < 7)
+        if this_week > MAX_UNFAMILIAR_PER_WEEK:
+            lock(username, "slowly collecting unfamiliar customers all week",
+                 minutes=7 * 24 * 60)
+            return "block", "slowly collecting unfamiliar customers all week"
+
+        # Company-wide: several accounts can each stay under their own limits,
+        # but together they stand out. Lock every account that contributed.
+        if unfamiliar:
+            company_unfamiliar[day] += unfamiliar
+            company_contributors[day].add(username)
+        if company_unfamiliar[day] > COMPANY_UNFAMILIAR_PER_DAY:
+            reason = "company-wide spike: several accounts pulling unfamiliar customers"
+            for person in company_contributors[day]:
+                lock(person, reason, minutes=24 * 60)
+            return "block", reason
+    return "allow", "ok"
+
+
+def wrong_password(username):
+    if not GUARD_ON:
+        return
+    now = clock()
+    attempts = wrong_passwords[username]
+    _forget_older_than(attempts, 600, now)
+    attempts.append(now)
+    if len(attempts) >= MAX_WRONG_PASSWORDS:
+        lock(username, "too many wrong passwords")
+
+
+def decoy_touched(username):
+    """Called when a request returned a decoy. Returns True to block it."""
+    if not GUARD_ON or not USE_DECOYS:
+        return False
+    # A decoy is a near-certain sign of theft, so lock for a full day.
+    lock(username, "opened a decoy record", minutes=24 * 60)
+    return True

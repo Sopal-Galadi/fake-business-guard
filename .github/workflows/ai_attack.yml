@@ -1,0 +1,98 @@
+name: AI attacker run
+
+on:
+  workflow_dispatch:
+    inputs:
+      rounds: {description: "Rounds (retrain between rounds)", default: "4"}
+      games: {description: "Attacks per round", default: "10"}
+      moves: {description: "Max moves per attack", default: "120"}
+      part: {description: "Part number (set automatically when a run continues)", default: "1"}
+      fresh: {description: "Start over instead of continuing", type: boolean, default: false}
+
+permissions:
+  contents: write   # save progress to the "results" branch
+  actions: write    # start the next part if time runs out
+
+concurrency: ai-attacker   # never two runs at once
+
+jobs:
+  attack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # no GitHub token inside the lab folder
+
+      - name: Load saved progress
+        if: ${{ !inputs.fresh }}
+        run: |
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ secrets.GITHUB_TOKEN }}' | base64 -w0)" \
+            fetch --depth 1 https://github.com/${{ github.repository }} results:results 2>/dev/null || true
+          if git rev-parse --verify results >/dev/null 2>&1; then
+            git show results:ai_progress.json > ai_progress.json || true
+            mkdir -p logs && for f in $(git ls-tree --name-only results logs/ 2>/dev/null); do git show results:$f > $f; done
+          fi
+          ls -la ai_progress.json 2>/dev/null || echo "No saved progress, starting fresh"
+
+      - name: Cache the AI model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama
+          key: ollama-qwen2.5-3b
+
+      - name: Install the AI model runner and model (internet still on)
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama 2>/dev/null || true
+          (ollama serve >/tmp/ollama-setup.log 2>&1 &) && sleep 6
+          ollama pull qwen2.5:3b
+          pkill -x ollama || true
+          docker build -t lab lab/
+
+      - name: Run the attacks inside a container with NO network
+        run: |
+          mkdir -p logs
+          LOG=logs/part_${{ inputs.part }}.txt
+          docker run --rm --network none \
+            -v "$PWD":/lab \
+            -v /usr/local/bin/ollama:/usr/local/bin/ollama:ro \
+            -v /usr/local/lib/ollama:/usr/local/lib/ollama:ro \
+            -v "$HOME/.ollama":/root/.ollama \
+            lab bash -c "
+              python -c \"import urllib.request as u; u.urlopen('https://example.com', timeout=3)\" 2>/dev/null && echo 'INTERNET OPEN - STOPPING' && exit 1
+              echo 'Network check: no internet inside the lab (good)'
+              (ollama serve >/tmp/ollama.log 2>&1 &); sleep 8
+              python create_business.py
+              timeout 315m python -u ai_game.py --rounds=${{ inputs.rounds }} --games=${{ inputs.games }} --moves=${{ inputs.moves }}
+              echo exit code \$?
+            " 2>&1 | tee "$LOG"
+          sudo chown -R "$USER" .
+
+      - name: Save progress to the results branch
+        if: always()
+        run: |
+          mkdir -p out/logs
+          cp ai_progress.json phase2_results.json dashboard_data_ai.js risk_model.json out/ 2>/dev/null || true
+          cp logs/*.txt out/logs/ 2>/dev/null || true
+          cd out
+          git init -q -b results
+          git -c user.name="lab-bot" -c user.email="lab-bot@users.noreply.github.com" add -A
+          git -c user.name="lab-bot" -c user.email="lab-bot@users.noreply.github.com" commit -qm "Progress after part ${{ inputs.part }}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" results
+
+      - name: Continue in a new part if not finished
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FINISHED=$(python3 -c "import json;print(json.load(open('ai_progress.json')).get('finished', False))" 2>/dev/null || echo False)
+          PART=${{ inputs.part }}
+          if [ "$FINISHED" != "True" ] && [ "$PART" -lt 6 ] && [ -f ai_progress.json ]; then
+            gh workflow run ai_attack.yml --ref ${{ github.ref_name }} \
+              -f rounds=${{ inputs.rounds }} -f games=${{ inputs.games }} -f moves=${{ inputs.moves }} \
+              -f part=$((PART + 1))
+            echo "Started part $((PART + 1))"
+          else
+            echo "Finished=$FINISHED, part=$PART - not continuing"
+          fi

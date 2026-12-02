@@ -1,0 +1,10 @@
+*.db
+__pycache__/
+.venv/
+ai_progress.json
+ai_progress.tmp
+risk_model.json
+phase2_results.json
+dashboard_data_*.js
+logs/
+out/

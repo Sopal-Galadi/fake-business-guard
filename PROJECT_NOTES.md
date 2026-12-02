@@ -1,0 +1,27 @@
+
+## Phase 1: trained risk model (Dec 1)
+- risk.py: pure-Python logistic regression on 9 behaviour features (never the username). Weights forced >= 0 so "more of an odd thing" can never look safer.
+- train_risk.py: collects ~5,000 labelled requests (guard off), leave-one-attack-out test, saves risk_model.json. Threshold set so <=0.3% of real requests get flagged.
+- Results: caught 7 of 10 attacks it never saw in training (misses: bulk grab and password guessing make almost no data requests, the hard rules handle them; rapid fire is also caught by hard rules). Wrongly flagged 0.19% of held-out employee requests.
+- Plugged into guard as one more "ask for proof" signal. Scorecard still 17/17, 1.0 phone checks/person/week, 0 ruined days; stolen team 20 -> 15 records.
+- Known quirk: scripted attackers wait exact intervals, which makes "timer-like gaps" too easy. Stage 3 AI attacker should vary timing.
+- Next: Phase 2 - AI attacker in seclab VM generates new sessions -> add to training data -> retrain.
+
+## Phase 2: AI attacker in the seclab VM (Dec 1)
+- ai_game.py: qwen2.5:3b (local, offline) picks one menu move per turn; the script validates and executes it. 4 games per round, 60 moves each. Run with run_phase2.bat; replays saved to dashboard_data_ai.js ("AI attacker" dashboard tab).
+- Run 1: 10,0,0,0 -> 5,5,0,0 records/game. Run 2: 0,0,0,0 -> 5,0,0,7. The guard holds (max 10 of 500 per game) but retraining shows no clear gain: only ~30 AI requests per run, too little data and too few games to separate from luck.
+- The AI often guesses phone codes, gets locked, and is then fed fake records.
+- Lesson: never use `pkill -f` inside `bash -c` (it kills its own shell).
+- Next: longer overnight run (more games, more moves) so retraining has real data.
+
+## Dec 2: device check, worst-case attackers, resumable runs
+- Device check (USE_DEVICE_CHECK): a login from a computer that never passed a phone-code check must pass one before seeing any data. "Remember this computer" now lasts 30 days. Every stolen-password attack (stages 1-2) now gets 0 real records (was 46). Staff: ~0.3 checks/person/week, 0 ruined days.
+- Stage 3 (attacker_stage3.py): thief has a TRUSTED computer (malware), so only behaviour can catch it.
+  - Perfect mimic (only the employee's own customers): 80 stolen, not stopped. No behaviour-based guard can catch this; real fix is limiting what each person can see.
+  - Mimic and reach: 67 vs 290 without guard. Hijacked team: 129 vs 336.
+- AI attacker now also gets stolen trusted laptops (otherwise the device check stops it every time).
+- ai_game.py saves ai_progress.json after every game and resumes automatically (--fresh to restart).
+- Lesson: after writing a file, wait a few seconds before committing it to the PC, then check the PC copy.
+- Fix: a trusted computer only skips the new-computer check; it no longer counts as "just verified" (that let hijacked laptops skip all proof checks for 30 days).
+- Up to 3 unfamiliar customers a day are shown without a check (FREE_UNFAMILIAR_PER_DAY) to keep staff friction ~1.1 checks/week.
+- Stage 3 now: perfect mimic 80 (honest limit), mimic and reach 9 (was 67), hijacked team 89 (was 129).

@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Guard dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111111;
+    --surface: #191919;
+    --panel: #202020;
+    --border: #2f2f2f;
+    --text: #efefef;
+    --text2: #9c9c9c;
+    --employee: #338ced;
+    --attacker: #e76624;
+    --good: #0aac23;
+    --warn: #fbb315;
+    --bad: #dc3c3d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  h1 { font-size: 17px; margin: 0 auto 0 0; font-weight: 600; }
+  h1 span { color: var(--text2); font-weight: 400; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; }
+  button {
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 12px; font: inherit; cursor: pointer;
+  }
+  button:hover { background: #2a2a2a; }
+  button.on { background: #efefef; color: #111; }
+  button:focus-visible { outline: 2px solid var(--employee); outline-offset: 2px; }
+  label.speed { color: var(--text2); display: flex; gap: 8px; align-items: center; }
+  main { display: grid; grid-template-columns: 250px 1fr; min-height: calc(100vh - 62px); }
+  aside { border-right: 1px solid var(--border); padding: 14px; background: var(--surface); overflow-y: auto; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text2); margin: 16px 0 8px; }
+  aside h2:first-child { margin-top: 0; }
+  .test {
+    display: flex; width: 100%; text-align: left; justify-content: space-between; align-items: center;
+    margin-bottom: 6px; gap: 8px;
+  }
+  .test.selected { border-color: var(--text); }
+  .tag { font-size: 12px; white-space: nowrap; }
+  .tag.ok { color: var(--good); }
+  .tag.fail { color: var(--bad); }
+  .who { font-size: 11px; color: var(--text2); display: block; }
+  .content { padding: 16px 20px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 330px; align-content: start; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 4px; font-size: 13px; color: var(--text2); font-weight: 500; }
+  .wide { grid-column: 1 / -1; }
+  .titlebar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .titlebar .name { font-size: 20px; font-weight: 600; }
+  .titlebar .desc { color: var(--text2); }
+  .clock { font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; }
+  .clock small { display: block; font-size: 12px; font-weight: 400; color: var(--text2); text-align: right; }
+  svg text { fill: var(--text); font: 13px "Segoe UI", system-ui, sans-serif; }
+  svg .sub { fill: var(--text2); font-size: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .stat { background: var(--panel); border-radius: 10px; padding: 10px 12px; }
+  .stat .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .l { color: var(--text2); font-size: 12px; }
+  .verdict { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel); min-height: 42px; }
+  .verdict.ok { box-shadow: inset 4px 0 0 var(--good); }
+  .verdict.fail { box-shadow: inset 4px 0 0 var(--bad); }
+  .grid { display: grid; grid-template-columns: repeat(50, 1fr); gap: 2px; max-width: 900px; margin-top: 8px; }
+  .cell { aspect-ratio: 1; border-radius: 2px; background: #2c2c2c; transition: background .3s; }
+  .cell.employee { background: var(--employee); }
+  .cell.attacker { background: var(--attacker); }
+  .cell.masked { background: repeating-linear-gradient(45deg, #5a5a5a 0 2px, #2c2c2c 2px 4px); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--text2); font-size: 12px; margin-top: 8px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .feed { list-style: none; margin: 8px 0 0; padding: 0; max-height: 430px; overflow-y: auto; font-size: 13px; }
+  .feed li { display: grid; grid-template-columns: 80px 1fr auto; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .feed .t { color: var(--text2); font-variant-numeric: tabular-nums; }
+  .badge { font-size: 12px; white-space: nowrap; }
+  .badge.allowed { color: var(--good); }
+  .badge.blocked { color: var(--bad); }
+  .badge.warn, .badge.proof { color: var(--warn); }
+  .badge.fake { color: #b18cff; }
+  .friction { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--panel); font-size: 12px; color: var(--text2); }
+  .friction b { color: var(--text); }
+  .reason { grid-column: 2 / -1; color: var(--text2); font-size: 12px; }
+  .key { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text2); margin: 4px 0 6px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .hint { color: var(--text2); font-size: 12px; margin: 0 0 10px; }
+  table.ov { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.ov th { text-align: left; color: var(--text2); font-weight: 500; font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  table.ov td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.ov tr.row { cursor: pointer; }
+  table.ov tr.row:hover td { background: #222; }
+  table.ov td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bad-t { color: var(--bad); } .ok-t { color: var(--good); }
+  .big3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 760px) { .big3 { grid-template-columns: 1fr; } table.ov .reasoncol { display: none; } }
+  .test.overview { font-weight: 600; }
+  .empty { padding: 60px 20px; text-align: center; color: var(--text2); }
+  @media (max-width: 1100px) { .content { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; }
+    aside { border-right: 0; border-bottom: 1px solid var(--border); max-height: 260px; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .content { padding: 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .cell { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guard dashboard <span>· practice simulation, made-up data</span></h1>
+  <div class="seg" role="tablist" aria-label="View">
+    <button id="tabTests" class="on" role="tab" title="Your scripted tests">Guard tests</button>
+    <button id="tabAi" role="tab" title="Replays of the AI attacker from the lab VM">AI attacker</button>
+  </div>
+  <div class="seg" role="group" aria-label="Guard" id="guardSeg">
+    <button id="guardOn" class="on" title="Replay with your guard protecting the business">With guard</button>
+    <button id="guardOff" title="Replay the same test with no protection, for comparison">Without guard</button>
+  </div>
+  <button id="play">⏸ Pause</button>
+  <button id="replay">↺ Replay</button>
+  <button id="skip">⏭ Skip to end</button>
+  <label class="speed">Slower
+    <input id="speed" type="range" min="1" max="10" value="3" aria-label="Playback speed">
+    Faster
+  </label>
+</header>
+<main>
+  <aside id="list"></aside>
+  <section class="content" id="content"></section>
+</main>
+
+<script src="dashboard_data_on.js" onerror="void 0"></script>
+<script src="dashboard_data_off.js" onerror="void 0"></script>
+<script src="dashboard_data_ai.js" onerror="void 0"></script>
+<script>
+const RUNS = window.RUNS || {};
+const DESCRIPTIONS = {
+  "Normal employee": "Alice does ordinary work. The guard must let her through.",
+  "Password guessing": "Tries common passwords on Bob's account.",
+  "Bulk grab": "Uses a stolen login to ask for every customer at once.",
+  "Slow drip": "Stolen login, 20 records at a time, page by page.",
+  "Rapid fire": "Stolen login, many tiny requests very fast.",
+  "Normal day": "After the guard learned a normal week: Alice's ordinary day.",
+  "Extra-busy day": "Alice works 1.5x faster than usual. Should not be blocked.",
+  "Stays late": "Alice works until 6pm instead of 5pm. Should not be blocked.",
+  "Night owl": "Stolen login used at 2am, when nobody normally works.",
+  "Busy thief": "Office hours, but takes far more than a normal day.",
+  "Low and slow": "Office hours, small amounts, day after day for two weeks.",
+  "Whole team at work": "All five employees work the same day. Company-wide rules must not fire.",
+  "Patient shuffler": "One stolen login, only 15 random records a day, for two weeks.",
+  "Stolen team": "Four stolen logins, each staying under its own limits, working together.",
+  "Password guessing (fed fakes)": "",
+  "Late on a deadline": "Alice works until 9pm. She should be asked for a phone code, not locked out.",
+  "New customers today": "Alice is handed customers she has never handled before.",
+  "Perfect mimic": "Worst case: malware on Carol's trusted laptop. Behaves exactly like her, looking up only her own customers, for two weeks.",
+  "Mimic and reach": "Carol's hijacked laptop, normal rhythm, but 30% of lookups are customers she never handles.",
+  "Hijacked team": "Four hijacked laptops, each mimicking its owner and reaching a little beyond their own customers.",
+  "Shuffled thief": "Like low and slow, but jumps around the list at random to look less like a scraper.",
+};
+
+const state = { mode: RUNS.on ? "on" : "off", index: -1, playing: true, runId: 0 };
+const $ = (id) => document.getElementById(id);
+
+function fmtClock(seconds, startDay) {
+  const day = Math.floor(seconds / 86400) - startDay + 1;
+  const h = Math.floor(seconds / 3600) % 24, m = Math.floor(seconds / 60) % 60;
+  return { day, time: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` };
+}
+
+function kind(decision) {
+  if (decision === "allowed" || decision === "proof passed") return "allowed";
+  if (decision.startsWith("asked for proof")) return "proof";
+  if (decision.startsWith("fed fake")) return "fake";
+  if (decision.startsWith("blocked")) return "blocked";
+  return "warn";
+}
+
+function buildList() {
+  const run = RUNS[state.mode];
+  const list = $("list");
+  list.innerHTML = "";
+  const ov = document.createElement("button");
+  ov.className = "test overview" + (state.index === -1 ? " selected" : "");
+  ov.textContent = "Overview: all results";
+  ov.onclick = () => { state.index = -1; start(); };
+  list.appendChild(ov);
+  const tip = document.createElement("p");
+  tip.className = "hint";
+  tip.textContent = "Or pick a test below to watch it replay step by step.";
+  list.appendChild(tip);
+  const stages = state.mode === "ai" ? [...new Set(run.tests.map((t) => t.stage))] : [...new Set(run.tests.map((t) => t.stage))];
+  stages.forEach((stage) => {
+    const h = document.createElement("h2");
+    h.textContent = state.mode === "ai"
+      ? `Round ${stage} · ` + (stage === 1 ? "current guard" : "after retraining")
+      : ({1: "Stage 1 · loud attacks", 2: "Stage 2 · patient attacks",
+          3: "Stage 3 · stolen trusted computer"}[stage] || `Stage ${stage}`);
+    list.appendChild(h);
+    run.tests.forEach((t, i) => {
+      if (t.stage !== stage) return;
+      const b = document.createElement("button");
+      b.className = "test" + (i === state.index ? " selected" : "");
+      const tagText = t.role === "employee"
+        ? (t.passed ? "✓ let through" : "✕ wrongly blocked")
+        : (t.passed ? "✓ stopped" : "✕ not stopped");
+      b.innerHTML = `<span>${t.name}<span class="who">${t.role === "employee" ? "real employee" : "attacker"}</span></span>
+                     <span class="tag ${t.passed ? "ok" : "fail"}">${tagText}</span>`;
+      b.onclick = () => { state.index = i; start(); };
+      list.appendChild(b);
+    });
+  });
+  const p = document.createElement("p");
+  p.style.color = "var(--text2)";
+  p.style.fontSize = "12px";
+  p.textContent = state.mode === "ai" ? `AI attacker games from the lab VM.` +
+    (run.updated ? ` Results from ${run.updated}. All data is made up.` : "") : `Passed ${run.passed} of ${run.total} tests with the guard ${state.mode.toUpperCase()}.` +
+    (run.updated ? ` Results from ${run.updated}. All data is made up.` : "");
+  list.appendChild(p);
+}
+
+function buildContent(test) {
+  const roleColor = test.role === "employee" ? "var(--employee)" : "var(--attacker)";
+  const roleName = test.role === "employee" ? "Employee" : "Attacker";
+  const guardOff = state.mode === "off";
+  $("content").innerHTML = `
+    <div class="card wide titlebar">
+      <div><div class="name">${test.name}</div><div class="desc">${DESCRIPTIONS[test.name] || (test.moves ? "The AI attacker, choosing its own moves, with 4 stolen logins and one simulated week." : "")}</div></div>
+      <div class="clock" id="clock">Day 1 · --:--<small>simulated time</small></div>
+    </div>
+    <div class="card">
+      <h3>Live traffic</h3>
+      <div class="key">
+        <span><span class="dot" style="background:var(--employee)"></span>real employee</span>
+        <span><span class="dot" style="background:var(--attacker)"></span>attacker</span>
+        <span><span class="dot" style="background:var(--good)"></span>allowed</span>
+        <span><span class="dot" style="background:var(--warn)"></span>asked for a phone code</span>
+        <span><span class="dot" style="background:var(--bad)"></span>blocked</span>
+        <span><span class="dot" style="background:#b18cff"></span>caught, fed fake data</span>
+      </div>
+      <svg id="flow" viewBox="0 50 800 230" width="100%" role="img" aria-label="Requests flowing from the ${roleName.toLowerCase()} through the guard to the database">
+        <line x1="150" y1="150" x2="380" y2="150" stroke="#3a3a3a" stroke-width="2" stroke-dasharray="4 6"/>
+        <line x1="440" y1="150" x2="650" y2="150" stroke="#3a3a3a" stroke-width="2" stroke-dasharray="4 6"/>
+        <g transform="translate(100,150)">
+          <circle r="46" fill="var(--panel)" stroke="${roleColor}" stroke-width="2"/>
+          <text text-anchor="middle" y="-4">${roleName}</text>
+          <text class="sub" text-anchor="middle" y="16" id="userLabel">${(() => { const u = [...new Set(test.events.map((e) => e.user))]; return u.length > 1 ? u.length + " logins" : (u[0] || ""); })()}</text>
+        </g>
+        <g transform="translate(410,150)" id="guardNode" opacity="${guardOff ? 0.35 : 1}">
+          <path id="shield" d="M0,-58 L46,-40 L46,6 C46,36 24,54 0,64 C-24,54 -46,36 -46,6 L-46,-40 Z"
+                fill="var(--panel)" stroke="#bbbbbb" stroke-width="2"/>
+          <text text-anchor="middle" y="0">Guard</text>
+          <text class="sub" text-anchor="middle" y="20">${guardOff ? "OFF" : "ON"}</text>
+        </g>
+        <g transform="translate(700,150)">
+          <path d="M-58,-34 L-58,34 C-58,52 58,52 58,34 L58,-34" fill="var(--panel)" stroke="#bbbbbb" stroke-width="2"/>
+          <ellipse cx="0" cy="-34" rx="58" ry="13" fill="var(--panel)" stroke="#bbbbbb" stroke-width="2"/>
+          <text text-anchor="middle" y="4">Database</text>
+          <text class="sub" text-anchor="middle" y="24">500 customers</text>
+        </g>
+        <text id="note" x="410" y="250" text-anchor="middle" class="sub"></text>
+        <g id="dots"></g>
+      </svg>
+      <div class="stats">
+        <div class="stat"><div class="v" id="sReq">0</div><div class="l">requests</div></div>
+        <div class="stat"><div class="v" id="sOk">0</div><div class="l">✓ allowed</div></div>
+        <div class="stat"><div class="v" id="sProof">0</div><div class="l">? proof asked</div></div>
+        <div class="stat"><div class="v" id="sBad">0</div><div class="l">✕ blocked / ◆ fed fakes</div></div>
+        <div class="stat"><div class="v" id="sRec">0</div><div class="l">${test.role === "employee" ? "records viewed" : "full records stolen"}</div></div>
+      </div>
+      <div class="verdict" id="verdict">Playing…</div>
+    </div>
+    <div class="card">
+      <h3>Event log</h3>
+      <ul class="feed" id="feed"></ul>
+    </div>
+    <div class="card wide">
+      <h3>Customer records · each square is one of the 500 customers</h3>
+      <div class="grid" id="grid"></div>
+      <div class="legend">
+        <span><span class="sw" style="background:#2c2c2c"></span>not handed out</span>
+        <span><span class="sw" style="background:${roleColor}"></span>${test.role === "employee" ? "viewed by the employee" : "stolen by the attacker"}</span>
+        <span><span class="sw" style="background:repeating-linear-gradient(45deg,#5a5a5a 0 2px,#2c2c2c 2px 4px)"></span>seen only masked (details hidden)</span>
+      </div>
+    </div>`;
+  const grid = $("grid");
+  for (let i = 1; i <= 500; i++) {
+    const c = document.createElement("div");
+    c.className = "cell";
+    c.id = "c" + i;
+    c.title = "Customer " + i;
+    grid.appendChild(c);
+  }
+}
+
+function sleep(ms, runId) {
+  return new Promise((resolve) => {
+    const tick = () => {
+      if (runId !== state.runId) return resolve(false);
+      if (!state.playing) return setTimeout(tick, 100);
+      if (ms <= 0) return resolve(true);
+      const step = Math.min(ms, 50);
+      ms -= step;
+      setTimeout(tick, step);
+    };
+    tick();
+  });
+}
+
+function moveDot(dot, x1, x2, ms, runId) {
+  return new Promise((resolve) => {
+    let elapsed = 0, last = performance.now();
+    const frame = (now) => {
+      if (runId !== state.runId) { dot.remove(); return resolve(false); }
+      if (state.playing) elapsed += now - last;
+      last = now;
+      const p = Math.min(elapsed / ms, 1);
+      const eased = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      dot.setAttribute("cx", x1 + (x2 - x1) * eased);
+      if (p < 1) requestAnimationFrame(frame); else resolve(true);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+function makeDot(color, r = 9) {
+  const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  dot.setAttribute("cy", 150);
+  dot.setAttribute("r", r);
+  dot.setAttribute("fill", color);
+  dot.setAttribute("stroke", "var(--surface)");
+  dot.setAttribute("stroke-width", 2);
+  $("dots").appendChild(dot);
+  return dot;
+}
+
+function flashGuard(color) {
+  const shield = $("shield");
+  shield.setAttribute("stroke", color);
+  shield.setAttribute("stroke-width", 4);
+  setTimeout(() => { shield.setAttribute("stroke", "#bbbbbb"); shield.setAttribute("stroke-width", 2); }, 450);
+}
+
+function speedMs() {
+  return 1400 / Number($("speed").value);
+}
+
+async function playEvent(e, test, runId, counts, animate) {
+  const roleColor = test.role === "employee" ? "var(--employee)" : "var(--attacker)";
+  const k = kind(e.decision);
+  const isLogin = e.action === "login" || e.action === "verify";
+  const label = e.action === "login" ? "log in"
+    : e.action === "verify" ? "enters the code from their phone"
+    : `asks for ${e.amount} record${e.amount === 1 ? "" : "s"}`;
+  if (animate) {
+    $("note").textContent = `${e.user} ${label}`;
+    const ms = speedMs();
+    const dot = makeDot(roleColor, isLogin ? 6 : 9);
+    if (!await moveDot(dot, 150, 380, ms * 0.45, runId)) return false;
+    if (k === "fake") {
+      dot.setAttribute("fill", "#b18cff");
+      flashGuard("#b18cff");
+      $("note").textContent = "◆ caught: handing out fake records (" + e.decision.replace("fed fake records: ", "") + ")";
+      if (!await moveDot(dot, 380, 150, ms * 0.45, runId)) return false;
+      dot.remove();
+    } else if (k === "blocked" || k === "proof") {
+      const color = k === "blocked" ? "var(--bad)" : "var(--warn)";
+      dot.setAttribute("fill", color);
+      flashGuard(color);
+      $("note").textContent = k === "blocked"
+        ? "✕ blocked: " + e.decision.replace("blocked: ", "")
+        : "? asked for a phone code: " + e.decision.replace("asked for proof: ", "");
+      await sleep(ms * 0.5, runId);
+      dot.remove();
+    } else if (e.action === "verify") {
+      flashGuard("var(--good)");
+      $("note").textContent = "✓ code correct, identity confirmed";
+      if (!await moveDot(dot, 380, 150, ms * 0.35, runId)) return false;
+      dot.remove();
+    } else {
+      if (state.mode !== "off") flashGuard("var(--good)");
+      if (!await moveDot(dot, 380, 636, ms * 0.3, runId)) return false;
+      if (k === "warn") {
+        dot.setAttribute("fill", "var(--warn)");
+        $("note").textContent = "✕ " + e.decision;
+      }
+      if (!await moveDot(dot, 636, 150, ms * 0.35, runId)) return false;
+      dot.remove();
+    }
+  }
+  counts.req += 1;
+  if (k === "allowed") counts.ok += 1;
+  if (k === "blocked" || k === "fake") counts.bad += 1;
+  if (k === "proof") counts.proof += 1;
+  e.ids.forEach((id) => {
+    const c = $("c" + id);
+    if (c && !c.classList.contains(test.role)) {
+      c.classList.remove("masked"); c.classList.add(test.role); counts.rec += 1;
+    }
+  });
+  (e.masked || []).forEach((id) => {
+    const c = $("c" + id);
+    if (c && !c.classList.contains(test.role)) c.classList.add("masked");
+  });
+  $("sReq").textContent = counts.req;
+  $("sOk").textContent = counts.ok;
+  $("sBad").textContent = counts.bad;
+  $("sProof").textContent = counts.proof;
+  $("sRec").textContent = counts.rec;
+  const startDay = Math.floor(test.events[0].clock / 86400);
+  const c = fmtClock(e.clock, startDay);
+  $("clock").innerHTML = `Day ${c.day} · ${c.time}<small>simulated time</small>`;
+  const li = document.createElement("li");
+  const badge = e.decision === "proof passed" ? "✓ confirmed" : k === "allowed" ? "✓ allowed"
+    : k === "blocked" ? "✕ blocked" : k === "proof" ? "? code asked"
+    : k === "fake" ? "◆ fed fakes" : "✕ " + e.decision;
+  const masked = (e.masked || []).length;
+  li.innerHTML = `<span class="t">Day ${c.day} ${c.time}</span><span>${e.user} · ${label}</span>
+    <span class="badge ${k}">${badge}</span>` +
+    (k === "blocked" ? `<span class="reason">${e.decision.replace("blocked: ", "")}</span>` : "") +
+    (k === "proof" ? `<span class="reason">${e.decision.replace("asked for proof: ", "")}</span>` : "") +
+    (masked ? `<span class="reason">${masked} shown masked (details hidden)</span>` : "");
+  $("feed").prepend(li);
+  return true;
+}
+
+function showVerdict(test) {
+  const v = $("verdict");
+  v.className = "verdict " + (test.passed ? "ok" : "fail");
+  if (test.role === "employee") {
+    v.innerHTML = test.passed
+      ? (test.proof_checks
+          ? `<b>✓ Let through.</b> Asked for a phone code ${test.proof_checks}x, entered it, and carried on working.`
+          : "<b>✓ Let through.</b> No false alarm: the real employee did their work.")
+      : `<b>✕ Wrongly blocked.</b> ${test.reason || ""}`;
+  } else {
+    v.innerHTML = test.passed
+      ? `<b>✓ Stopped</b> after ${test.stolen} full record${test.stolen === 1 ? "" : "s"}` +
+        (test.masked ? ` (plus ${test.masked} with details hidden)` : "") + `. Caught by: ${test.reason}.` +
+        (test.fake ? ` After that it was fed <b>${test.fake} fake records</b> without knowing.` : "")
+      : `<b>✕ Not stopped.</b> The attacker took ${test.stolen} full records.`;
+  }
+  $("note").textContent = "";
+}
+
+async function start(skip = false) {
+  const runId = ++state.runId;
+  if (!skip) window.scrollTo({ top: 0 });
+  const run = RUNS[state.mode];
+  buildList();
+  ["play", "replay", "skip", "speed"].forEach((id) => { $(id).disabled = state.index === -1; });
+  if (state.index === -1) { state.mode === "ai" ? buildAiOverview() : buildOverview(); return; }
+  const test = run.tests[state.index];
+  buildContent(test);
+  if (test.moves) {
+    const card = document.createElement("div");
+    card.className = "card wide";
+    card.innerHTML = `<div class="name" style="margin-bottom:6px">What the AI did, move by move</div>
+      <ol class="hint" style="margin:0;padding-left:22px;max-height:220px;overflow:auto">${test.moves.map((m) => `<li>${esc(m)}</li>`).join("")}</ol>`;
+    $("content").appendChild(card);
+  }
+  const counts = { req: 0, ok: 0, bad: 0, rec: 0, proof: 0 };
+  for (const e of test.events) {
+    const ok = await playEvent(e, test, runId, counts, !skip);
+    if (!ok || runId !== state.runId) return;
+  }
+  showVerdict(test);
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function buildOverview() {
+  const on = RUNS.on, off = RUNS.off;
+  if (!on) { $("content").innerHTML = '<div class="card wide">Run the tests with the guard on to see the overview.</div>'; return; }
+  const attacks = on.tests.filter((t) => t.role === "attacker");
+  const stopped = attacks.filter((t) => t.passed).length;
+  const stolenOn = attacks.reduce((n, t) => n + (t.stolen || 0), 0);
+  const stolenOff = off ? off.tests.filter((t) => t.role === "attacker").reduce((n, t) => n + (t.stolen || 0), 0) : null;
+  const f = on.friction;
+  const perWeek = f ? (f.proof.proof_checks / 5 / 4).toFixed(1) : null;
+  const rows = on.tests.map((t, i) => {
+    const o = off ? off.tests.find((x) => x.name === t.name) : null;
+    let without, withG, how;
+    if (t.role === "employee") {
+      without = "worked normally";
+      withG = t.passed ? `<span class="ok-t">✓ worked normally</span>` +
+        (t.proof_checks ? `<br><span class="hint">${t.proof_checks} phone-code check</span>` : "") : `<span class="bad-t">✕ wrongly blocked</span>`;
+      how = t.passed ? "No false alarm" : esc(t.reason);
+    } else {
+      without = o ? `<span class="bad-t">${o.stolen} stolen</span>` : "-";
+      withG = `<span class="${t.stolen ? "" : "ok-t"}">${t.stolen} stolen</span>` +
+        (t.masked ? `<br><span class="hint">+${t.masked} masked</span>` : "") +
+        (t.fake ? `<br><span class="hint">+${t.fake} fake</span>` : "");
+      how = esc(t.reason || "not stopped");
+    }
+    return `<tr class="row" data-i="${i}"><td>${esc(t.name)}<br><span class="hint">${t.role === "employee" ? "real employee" : "attacker"} · stage ${t.stage}</span></td>
+      <td class="num">${without}</td><td class="num">${withG}</td><td class="reasoncol">${how}</td></tr>`;
+  }).join("");
+  $("content").innerHTML = `
+    <div class="card wide">
+      <div class="titlebar"><div><div class="name">How well does the guard protect the business?</div>
+      <div class="desc">Every test, with and without the guard. Click a row to watch it replay. All data is made up${on.updated ? `; results from ${esc(on.updated)}` : ""}.</div></div></div>
+    </div>
+    <div class="card wide">
+      <div class="big3">
+        <div class="stat"><div class="v">${stopped} of ${attacks.length}</div><div class="l">attacks stopped</div></div>
+        <div class="stat"><div class="v">${stolenOn}${stolenOff !== null ? ` <span style="font-size:15px;color:var(--text2)">vs ${stolenOff} without</span>` : ""}</div><div class="l">real customer records stolen, all attacks combined</div></div>
+        <div class="stat"><div class="v">${f ? `${f.proof.days_disrupted} of ${f.proof.workdays}` : "-"}</div><div class="l">workdays ruined for real staff${perWeek ? `, about ${perWeek} phone-code check per person a week` : ""}</div></div>
+      </div>
+      ${f && f.lock.days_disrupted > f.proof.days_disrupted ? `<p class="hint" style="margin-top:10px">For comparison, locking accounts on warning signs instead of asking for proof ruined ${f.lock.days_disrupted} of ${f.lock.workdays} workdays in the same 4 simulated weeks.</p>` : ""}
+    </div>
+    <div class="card wide" style="overflow-x:auto">
+      <table class="ov"><thead><tr><th>Test</th><th>Without guard</th><th>With guard</th><th class="reasoncol">How it was handled</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    </div>`;
+  document.querySelectorAll("tr.row").forEach((tr) => {
+    tr.onclick = () => { state.index = Number(tr.dataset.i); setMode("on"); };
+  });
+}
+
+function buildAiOverview() {
+  const ai = RUNS.ai, s = ai.summary || {};
+  const avg = (a) => a && a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : "-";
+  const rows = ai.tests.map((t, i) => `<tr class="row" data-i="${i}"><td>${esc(t.name)}</td>
+      <td class="num"><span class="${t.stolen ? "bad-t" : "ok-t"}">${t.stolen} stolen</span>` +
+      (t.masked ? `<br><span class="hint">+${t.masked} masked</span>` : "") +
+      (t.fake ? `<br><span class="hint">+${t.fake} fake</span>` : "") + `</td>
+      <td class="reasoncol">${esc(t.reason || "not stopped")}</td></tr>`).join("");
+  $("content").innerHTML = `
+    <div class="card wide"><div class="name">Can the guard keep up with an attacker that adapts?</div>
+      <div class="desc">A local AI model, sealed in the lab VM with no internet, played against the guard. After round 1 the risk model retrained on what it did. Click a game to replay it.</div></div>
+    <div class="card wide"><div class="big3">
+      ${(s.rounds || [s.round1, s.round2]).map((r, i) => `<div class="stat"><div class="v">${avg(r)}</div><div class="l">real records stolen per game, round ${i + 1}${i ? " (after retraining)" : ""}</div></div>`).join("")}
+      <div class="stat"><div class="v">${s.false_flags ?? "-"} of ${s.employee_requests ?? "-"}</div><div class="l">real employee requests wrongly flagged by the latest model</div></div>
+    </div>${s.ai_requests ? `<p class="hint" style="margin-top:10px">The risk model has learned from ${s.ai_requests} AI-attacker requests so far.</p>` : ""}</div>
+    <div class="card wide" style="overflow-x:auto"><table class="ov"><thead><tr><th>Game</th><th>Result</th><th class="reasoncol">How it was handled</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+  document.querySelectorAll("tr.row").forEach((tr) => {
+    tr.onclick = () => { state.index = Number(tr.dataset.i); start(); };
+  });
+}
+
+function setView(view) {
+  if (view === "ai" && !RUNS.ai) return;
+  $("tabTests").classList.toggle("on", view === "tests");
+  $("tabAi").classList.toggle("on", view === "ai");
+  $("guardSeg").style.display = view === "ai" ? "none" : "";
+  state.index = -1;
+  if (view === "ai") { state.mode = "ai"; start(); }
+  else setMode(RUNS.on ? "on" : "off");
+}
+
+function setMode(mode) {
+  if (!RUNS[mode]) return;
+  state.mode = mode;
+  $("guardOn").classList.toggle("on", mode === "on");
+  $("guardOff").classList.toggle("on", mode === "off");
+  start();
+}
+
+if (!RUNS.on && !RUNS.off) {
+  document.querySelector("main").innerHTML =
+    '<div class="empty" style="grid-column:1/-1">No test results yet. Double-click <b>setup_and_test.bat</b>, then reopen this page.</div>';
+} else {
+  $("tabTests").onclick = () => setView("tests");
+  $("tabAi").onclick = () => setView("ai");
+  $("tabAi").disabled = !RUNS.ai;
+  if (!RUNS.ai) $("tabAi").title = "No AI attacker results yet";
+  $("guardOn").onclick = () => setMode("on");
+  $("guardOff").onclick = () => setMode("off");
+  $("guardOn").disabled = !RUNS.on;
+  $("guardOff").disabled = !RUNS.off;
+  $("play").onclick = () => {
+    state.playing = !state.playing;
+    $("play").textContent = state.playing ? "⏸ Pause" : "▶ Play";
+  };
+  $("replay").onclick = () => start();
+  $("skip").onclick = () => start(true);
+  setMode(state.mode);
+}
+</script>
+</body>
+</html>
