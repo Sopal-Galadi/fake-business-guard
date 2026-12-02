@@ -527,6 +527,29 @@ function buildOverview() {
   });
 }
 
+function aiCompare() {
+  const all = RUNS.aiRuns;
+  if (!all || all.order.length < 2) return "";
+  const avg = (a) => a && a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : "-";
+  const most = Math.max(...all.order.map((n) => (all.runs[n].summary.rounds || []).length));
+  const head = Array.from({length: most}, (_, i) => `<th class="num">Round ${i + 1}</th>`).join("");
+  const rows = all.order.map((n) => {
+    const s = all.runs[n].summary || {}, r = s.rounds || [];
+    return `<tr class="${n === state.aiRun ? "on" : ""}"><td>${esc(n)}</td>` +
+      Array.from({length: most}, (_, i) => `<td class="num">${avg(r[i])}</td>`).join("") +
+      `<td class="num">${s.false_flags ?? "-"}</td></tr>`;
+  }).join("");
+  return `<div class="card wide" style="overflow-x:auto"><div class="name" style="margin-bottom:6px">Ladder so far: real records stolen per attack</div>
+    <table class="ov"><thead><tr><th>Run</th>${head}<th class="num">Staff requests flagged</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function aiPicker() {
+  const all = RUNS.aiRuns;
+  if (!all || all.order.length < 2) return "";
+  return `<label class="hint">Run: <select id="aiRunPick">${all.order.map((n) =>
+    `<option value="${esc(n)}"${n === state.aiRun ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+}
+
 function buildAiOverview() {
   const ai = RUNS.ai, s = ai.summary || {};
   const avg = (a) => a && a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : "-";
@@ -536,7 +559,8 @@ function buildAiOverview() {
       (t.fake ? `<br><span class="hint">+${t.fake} fake</span>` : "") + `</td>
       <td class="reasoncol">${esc(t.reason || "not stopped")}</td></tr>`).join("");
   $("content").innerHTML = `
-    <div class="card wide"><div class="name">Can the guard keep up with an attacker that adapts?</div>
+    ${aiCompare()}
+    <div class="card wide"><div class="name">Can the guard keep up with an attacker that adapts? ${aiPicker()}</div>
       <div class="desc">A local AI model, sealed in the lab VM with no internet, played against the guard. After round 1 the risk model retrained on what it did. Click a game to replay it.</div></div>
     <div class="card wide"><div class="big3">
       ${(s.rounds || [s.round1, s.round2]).map((r, i) => `<div class="stat"><div class="v">${avg(r)}</div><div class="l">real records stolen per game, round ${i + 1}${i ? " (after retraining)" : ""}</div></div>`).join("")}
@@ -547,6 +571,8 @@ function buildAiOverview() {
   document.querySelectorAll("tr.row").forEach((tr) => {
     tr.onclick = () => { state.index = Number(tr.dataset.i); start(); };
   });
+  const pick = $("aiRunPick");
+  if (pick) pick.onchange = () => { state.aiRun = pick.value; RUNS.ai = RUNS.aiRuns.runs[pick.value]; state.index = -1; start(); };
 }
 
 function setView(view) {
@@ -555,7 +581,10 @@ function setView(view) {
   $("tabAi").classList.toggle("on", view === "ai");
   $("guardSeg").style.display = view === "ai" ? "none" : "";
   state.index = -1;
-  if (view === "ai") { state.mode = "ai"; start(); }
+  if (view === "ai") {
+    if (RUNS.aiRuns && !state.aiRun) state.aiRun = RUNS.aiRuns.order.at(-1);
+    state.mode = "ai"; start();
+  }
   else setMode(RUNS.on ? "on" : "off");
 }
 

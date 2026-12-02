@@ -33,6 +33,7 @@ ROBOT_GAPS = 3                # this many identical gaps between requests = a sc
 SIZE_FACTOR = 1.5             # ask for proof above 1.5x someone's usual request size
 MAX_WRONG_PASSWORDS = 5       # wrong passwords before an account locks
 LOCK_MINUTES = 15             # how long a lock lasts
+UNTRUSTED_LOCK_MINUTES = 60   # unknown computers shut out after too many wrong passwords
 
 # Stage 2: habits
 HOURS_GRACE = 1           # allow work this many hours outside usual hours
@@ -43,7 +44,9 @@ COMPANY_UNFAMILIAR_PER_DAY = 30  # all staff together: catches many stolen login
 
 clock = time.time  # the scorecard swaps in a fake clock to simulate days
 
-wrong_passwords = defaultdict(deque)  # username -> times of wrong passwords
+wrong_passwords = defaultdict(deque)  # username -> times of wrong passwords (trusted laptop)
+wrong_passwords_untrusted = defaultdict(deque)  # same, from unknown computers
+untrusted_lock = {}  # username -> until when unknown computers may not log in
 records_taken = defaultdict(deque)    # username -> (time, how many records)
 recent_requests = defaultdict(deque)  # username -> times of requests
 locked = {}                           # username -> (unlock time, reason)
@@ -68,7 +71,8 @@ learned_customers = {}                              # username -> ids from learn
 def reset(keep_habits=False):
     """Forget everything (used between tests). Optionally keep learned habits."""
     risk.reset()
-    for memory in (wrong_passwords, records_taken, recent_requests, locked, shadowed,
+    untrusted_lock.clear()
+    for memory in (wrong_passwords, wrong_passwords_untrusted, records_taken, recent_requests, locked, shadowed,
                    daily_records, customers_seen, last_page_end, pages_in_a_row,
                    unfamiliar_today, company_unfamiliar, company_contributors,
                    last_page_size, request_times):
@@ -289,15 +293,29 @@ def record_taken(username, customer_ids):
     return "allow", "ok"
 
 
-def wrong_password(username):
+def wrong_password(username, trusted=False):
+    """Too many wrong passwords from UNKNOWN computers shuts out unknown computers
+    only. The employee's own trusted laptop still logs in normally, so a guesser
+    can't lock real staff out of work."""
     if not GUARD_ON:
         return
     now = clock()
+    if not trusted:
+        attempts = wrong_passwords_untrusted[username]
+        _forget_older_than(attempts, 600, now)
+        attempts.append(now)
+        if len(attempts) >= MAX_WRONG_PASSWORDS:
+            untrusted_lock[username] = now + UNTRUSTED_LOCK_MINUTES * 60
+        return
     attempts = wrong_passwords[username]
     _forget_older_than(attempts, 600, now)
     attempts.append(now)
     if len(attempts) >= MAX_WRONG_PASSWORDS:
         lock(username, "too many wrong passwords")
+
+
+def untrusted_locked(username):
+    return GUARD_ON and clock() < untrusted_lock.get(username, 0)
 
 
 def decoy_touched(username):

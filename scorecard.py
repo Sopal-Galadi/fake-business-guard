@@ -6,6 +6,7 @@ so days of activity take a few seconds.
 """
 import json
 import random
+import secrets
 from datetime import datetime
 from pathlib import Path
 
@@ -203,6 +204,32 @@ print(f"\nSTAGE 1: loud attacks{title}")
 print("-" * 92)
 guard.reset()
 employee_row("Normal employee", 1, lambda: workday("alice", day=0, finish_hour=11))
+
+
+def bob_after_guessing():
+    """Someone guesses bob's password from an unknown computer first. Bob, on his
+    own trusted laptop, should still get his day's work done."""
+    device = secrets.token_hex(16)
+    business.devices[device] = ("bob", 30 * 86400)
+    sim.at(day=0, hour=8)
+    for guess in ["123456", "password", "qwerty", "letmein", "bob123", "welcome"]:
+        client.post("/login", json={"username": "bob", "password": guess})
+    Employee.devices["bob"] = device
+    return workday("bob", day=0, finish_hour=11)
+
+
+def lockout_row():
+    clear_log()
+    Employee.devices.clear()
+    ok, checks = bob_after_guessing()
+    detail = "PASS" if ok else f"FAIL - blocked: {stop_reason()}"
+    print(f"{'Staff after guessing':<22} {detail}")
+    save_timeline("Staff after guessing", 1, "employee", ok, "PASS" if ok else "FAIL",
+                  reason=None if ok else stop_reason(), proof_checks=checks)
+    results.append(ok)
+
+
+lockout_row()
 for attack in attacker.ATTACKS:
     guard.reset()
     sim.at(day=0, hour=10)

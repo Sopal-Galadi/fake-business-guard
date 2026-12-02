@@ -25,3 +25,9 @@
 - Fix: a trusted computer only skips the new-computer check; it no longer counts as "just verified" (that let hijacked laptops skip all proof checks for 30 days).
 - Up to 3 unfamiliar customers a day are shown without a check (FREE_UNFAMILIAR_PER_DAY) to keep staff friction ~1.1 checks/week.
 - Stage 3 now: perfect mimic 80 (honest limit), mimic and reach 9 (was 67), hijacked team 89 (was 129).
+
+## Dec 2 (branch ladder-step2): ready for the next run
+- Ladder step 2 (feedback): `--level=2` makes the attacker see the guard's reason for each block or check.
+- Lockout fix: too many wrong passwords from UNKNOWN computers only shuts out unknown computers (fake login); the employee's trusted laptop still works. New test "Staff after guessing" passes. 20/21 tests, 0.8 checks/person/week.
+- Runs are kept separately on the results branch (runs/<run_name>/), and build_ai_dashboard.py builds a dashboard that compares them (ladder table + run picker).
+- Merge to main only after the baseline run finishes, then move its results into runs/baseline/.

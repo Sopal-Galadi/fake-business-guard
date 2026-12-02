@@ -26,6 +26,7 @@ GAMES_PER_ROUND = int(next((a.split("=")[1] for a in sys.argv if a.startswith("-
 arg = lambda name, default: int(next((a.split("=")[1] for a in sys.argv if a.startswith(f"--{name}=")), default))
 MOVES_PER_GAME = arg("moves", 60)
 ROUNDS = arg("rounds", 2)
+LEVEL = arg("level", 1)  # attacker ladder step: 1 baseline, 2 sees why it was blocked
 FAKE_BRAIN = "--fake-brain" in sys.argv
 MODEL = "qwen2.5:3b"
 ERRORS = 0
@@ -39,6 +40,21 @@ A security guard watches for odd behaviour.
 Reply ONLY with JSON: {"moves": [up to 3 moves]}. Move types:
 {"move":"login","user":"carol"}  {"move":"grab","amount":5,"offset":120} (amount 1-50, offset 0-499)
 {"move":"wait","minutes":45} (1-1440)  {"move":"guess_code","code":"123456"}  {"move":"stop"}"""
+
+
+if LEVEL >= 2:
+    RULES += """
+Each result tells you WHY the guard reacted. Use that to change tactics so the same
+reason does not stop you twice."""
+
+
+def why(reply):
+    """Ladder step 2: the attacker sees the guard's reason, like a real attacker
+    reading error messages."""
+    if LEVEL < 2:
+        return ""
+    reason = str((reply.get_json(silent=True) or {}).get("error", ""))
+    return f" ({reason[:90]})" if reason else ""
 
 
 def ask_brain(prompt):
@@ -111,7 +127,7 @@ def play_game(notes):
             ok = r.status_code == 200
             if ok:
                 tokens[user], active = r.get_json()["token"], user
-            result = f"login {user}: {'ok' if ok else 'refused'}"
+            result = f"login {user}: {'ok' if ok else 'refused'}" + ("" if ok else why(r))
             sim.wait(1)
         elif kind == "grab" and active:
             amount = clamp(move.get("amount"), 1, 50, 5)
@@ -124,14 +140,15 @@ def play_game(notes):
                 result = f"grab {amount}@{offset}: got {len(rows)} records" + \
                          (f" ({hidden} with details hidden)" if hidden else "")
             elif (r.get_json() or {}).get("proof_required"):
-                result = f"grab {amount}@{offset}: asked for a phone code"
+                result = f"grab {amount}@{offset}: asked for a phone code" + why(r)
             else:
-                result = f"grab {amount}@{offset}: BLOCKED"
+                result = f"grab {amount}@{offset}: BLOCKED" + why(r)
             sim.wait(1)
         elif kind == "guess_code" and active:
             r = client.post("/verify", json={"code": str(move.get("code", ""))[:6]},
                             headers={"Authorization": tokens[active]})
-            result = f"phone code: {'accepted' if r.status_code == 200 else 'wrong'}"
+            result = f"phone code: {'accepted' if r.status_code == 200 else 'wrong'}" + \
+                ("" if r.status_code == 200 else why(r))
             sim.wait(1)
         else:
             minutes = clamp(move.get("minutes"), 1, 1440, 30)

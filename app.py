@@ -106,17 +106,28 @@ def login():
         log(username, "login", 0, f"blocked: {reason}")
         return jsonify(error=f"Blocked by guard: {reason}"), 403
 
-    rows = query("SELECT password_hash FROM staff WHERE username = ?", (username,))
-    if not rows or not check_password_hash(rows[0]["password_hash"], password):
-        guard.wrong_password(username)
-        log(username, "login", 0, "wrong password")
-        return jsonify(error="Wrong username or password"), 401
-
-    token = secrets.token_hex(16)
     # A computer that passed a proof check recently is trusted, like a bank's
     # "remember this device". A thief on their own computer doesn't have it.
     device = devices.get(str(data.get("device", "")))
     trusted_until = device[1] if device and device[0] == username else 0
+    trusted = guard.clock() < trusted_until
+
+    # After too many wrong guesses from unknown computers, unknown computers get a
+    # convincing fake login; the employee's own laptop is not affected.
+    if not trusted and guard.untrusted_locked(username):
+        token = secrets.token_hex(16)
+        sessions[token] = {"user": username, "verified_until": 0, "shadow": True}
+        log(username, "login", 0,
+            "fed fake records: shadow login, too many wrong passwords from unknown computers")
+        return jsonify(token=token)
+
+    rows = query("SELECT password_hash FROM staff WHERE username = ?", (username,))
+    if not rows or not check_password_hash(rows[0]["password_hash"], password):
+        guard.wrong_password(username, trusted)
+        log(username, "login", 0, "wrong password")
+        return jsonify(error="Wrong username or password"), 401
+
+    token = secrets.token_hex(16)
     # A known computer only skips the new-computer check. It does NOT count as
     # having just proved who you are, so odd behaviour still triggers a check.
     sessions[token] = {"user": username, "verified_until": 0,

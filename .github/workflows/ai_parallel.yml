@@ -10,6 +10,8 @@ on:
       rounds: {description: "Total rounds", default: "4"}
       games: {description: "Attacks per round (parallel computers)", default: "10"}
       moves: {description: "Max moves per attack", default: "120"}
+      level: {description: "Attacker ladder step (1 baseline, 2 feedback)", default: "1"}
+      run_name: {description: "Name for this run in the results", default: "baseline"}
 
 permissions:
   contents: write
@@ -32,8 +34,8 @@ jobs:
         run: |
           git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ secrets.GITHUB_TOKEN }}' | base64 -w0)" \
             fetch --depth 1 https://github.com/${{ github.repository }} results:results
-          git show results:state.json > state.json
-          git show results:baseline.json > baseline.json
+          git show results:runs/${{ inputs.run_name }}/state.json > state.json
+          git show results:runs/${{ inputs.run_name }}/baseline.json > baseline.json
       - name: Train the starting model once (round 1 only)
         if: ${{ inputs.round == '1' }}
         run: |
@@ -88,7 +90,7 @@ jobs:
               echo 'Network check: no internet inside the lab (good)'
               (ollama serve >/tmp/ollama.log 2>&1 &); sleep 8
               python create_business.py
-              python -u ai_round.py play --round=${{ inputs.round }} --game=${{ matrix.game }} --moves=${{ inputs.moves }}
+              python -u ai_round.py play --round=${{ inputs.round }} --game=${{ matrix.game }} --moves=${{ inputs.moves }} --level=${{ inputs.level }}
             " 2>&1 | tee log_${{ inputs.round }}_${{ matrix.game }}.txt
       - uses: actions/upload-artifact@v4
         if: always()
@@ -118,15 +120,17 @@ jobs:
         run: |
           git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ secrets.GITHUB_TOKEN }}' | base64 -w0)" \
             fetch --depth 1 https://github.com/${{ github.repository }} results:results 2>/dev/null || true
-          mkdir -p out/logs
-          if git rev-parse --verify results >/dev/null 2>&1 && [ "${{ inputs.round }}" != "1" ]; then
-            for f in $(git ls-tree -r --name-only results logs/); do git show results:$f > out/$f; done
-          fi
-          cp state.json baseline.json dashboard_data_ai.js phase2_results.json out/
-          cp log_*.txt summary_*.txt out/logs/ 2>/dev/null || true
+          # Keep every earlier run; each run lives in runs/<run_name>/
+          mkdir -p out
+          if git rev-parse --verify results >/dev/null 2>&1; then git archive results | tar -x -C out; fi
+          RUN=out/runs/${{ inputs.run_name }}
+          if [ "${{ inputs.round }}" = "1" ]; then rm -rf "$RUN"; fi
+          mkdir -p "$RUN/logs"
+          cp state.json baseline.json dashboard_data_ai.js phase2_results.json "$RUN/"
+          cp log_*.txt summary_*.txt "$RUN/logs/" 2>/dev/null || true
           cd out && git init -q -b results
           git -c user.name=lab-bot -c user.email=lab-bot@users.noreply.github.com add -A
-          git -c user.name=lab-bot -c user.email=lab-bot@users.noreply.github.com commit -qm "Results after round ${{ inputs.round }}"
+          git -c user.name=lab-bot -c user.email=lab-bot@users.noreply.github.com commit -qm "${{ inputs.run_name }}: results after round ${{ inputs.round }}"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" results
       - name: Start the next round
         if: ${{ fromJSON(inputs.round) < fromJSON(inputs.rounds) }}
@@ -134,4 +138,5 @@ jobs:
         run: |
           gh workflow run ai_parallel.yml --ref ${{ github.ref_name }} \
             -f round=$(( ${{ inputs.round }} + 1 )) -f rounds=${{ inputs.rounds }} \
-            -f games=${{ inputs.games }} -f moves=${{ inputs.moves }}
+            -f games=${{ inputs.games }} -f moves=${{ inputs.moves }} \
+            -f level=${{ inputs.level }} -f run_name=${{ inputs.run_name }}
