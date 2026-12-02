@@ -8,3 +8,8 @@ phase2_results.json
 dashboard_data_*.js
 logs/
 out/
+baseline.json
+state.json
+game_*.json
+log_*.txt
+summary_*.txt

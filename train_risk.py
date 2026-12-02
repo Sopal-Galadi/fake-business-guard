@@ -80,41 +80,55 @@ def evaluate(m, rows):
     return flagged
 
 
-for seed in (1, 2, 3):
-    collect(seed)
-data = risk.DATA
-print(f"Collected {len(data)} requests "
-      f"({sum(1 for _, y, _ in data if y)} from attackers).\n")
+BASELINE = __import__("pathlib").Path("baseline.json")
+if BASELINE.exists():
+    # Reuse the data and model trained once by the setup job (saves ~2 minutes each).
+    saved = json.loads(BASELINE.read_text())
+    risk.DATA[:] = [tuple(d) for d in saved["data"]]
+    m = saved["model"]
+    data = risk.DATA
+    emp = [d for d in data if d[1] == 0]
+    emp_train, emp_test = emp[: len(emp) * 2 // 3], emp[len(emp) * 2 // 3:]
+    print(f"Loaded baseline: {len(data)} requests, model threshold {m['threshold']:.2f}")
+else:
+    for seed in (1, 2, 3):
+        collect(seed)
+    data = risk.DATA
+    print(f"Collected {len(data)} requests "
+          f"({sum(1 for _, y, _ in data if y)} from attackers).\n")
 
-# Employees: seeds 1-2 for training, seed 3's days held out (rows are in order).
-emp = [d for d in data if d[1] == 0]
-emp_train, emp_test = emp[: len(emp) * 2 // 3], emp[len(emp) * 2 // 3:]
-groups = sorted({g for _, y, g in data if y})
+    # Employees: seeds 1-2 for training, seed 3's days held out (rows are in order).
+    emp = [d for d in data if d[1] == 0]
+    emp_train, emp_test = emp[: len(emp) * 2 // 3], emp[len(emp) * 2 // 3:]
+    groups = sorted({g for _, y, g in data if y})
 
-print("LEAVE-ONE-ATTACK-OUT (model never saw this attack in training)")
-print("-" * 78)
-caught_all = []
-for held in groups:
-    train = emp_train + [d for d in data if d[1] and d[2] != held]
-    m = risk.train([r for r, _, _ in train], [y for _, y, _ in train])
+    print("LEAVE-ONE-ATTACK-OUT (model never saw this attack in training)")
+    print("-" * 78)
+    caught_all = []
+    for held in groups:
+        train = emp_train + [d for d in data if d[1] and d[2] != held]
+        m = risk.train([r for r, _, _ in train], [y for _, y, _ in train])
+        m["threshold"] = pick_threshold(m, [r for r, _, _ in emp_train])
+        test = [d for d in data if d[2] == held]
+        flags = evaluate(m, test)
+        first = flags.index(True) if True in flags else None
+        caught_all.append(first is not None)
+        print(f"{held:<20} flagged {sum(flags):>4} of {len(flags):<4} requests   "
+              f"first flag at request #{first + 1 if first is not None else '-'}")
+
+    final_train = emp_train + [d for d in data if d[1]]
+    m = risk.train([r for r, _, _ in final_train], [y for _, y, _ in final_train])
     m["threshold"] = pick_threshold(m, [r for r, _, _ in emp_train])
-    test = [d for d in data if d[2] == held]
-    flags = evaluate(m, test)
-    first = flags.index(True) if True in flags else None
-    caught_all.append(first is not None)
-    print(f"{held:<20} flagged {sum(flags):>4} of {len(flags):<4} requests   "
-          f"first flag at request #{first + 1 if first is not None else '-'}")
-
-final_train = emp_train + [d for d in data if d[1]]
-m = risk.train([r for r, _, _ in final_train], [y for _, y, _ in final_train])
-m["threshold"] = pick_threshold(m, [r for r, _, _ in emp_train])
-false = sum(evaluate(m, emp_test))
-print("-" * 78)
-print(f"Unseen attacks caught: {sum(caught_all)} of {len(groups)}")
-print(f"Real employee requests wrongly flagged (held-out days): {false} of {len(emp_test)}"
-      f" ({100 * false / len(emp_test):.2f}%)")
-print("\nWhat the model learned (bigger = more suspicious):")
-for name, w in sorted(zip(risk.FEATURES, m["weights"]), key=lambda p: -abs(p[1])):
-    print(f"  {w:+.2f}  {name}")
-risk.MODEL_FILE.write_text(json.dumps(m, indent=1))
-print(f"\nSaved {risk.MODEL_FILE.name} (threshold {m['threshold']:.2f})")
+    false = sum(evaluate(m, emp_test))
+    print("-" * 78)
+    print(f"Unseen attacks caught: {sum(caught_all)} of {len(groups)}")
+    print(f"Real employee requests wrongly flagged (held-out days): {false} of {len(emp_test)}"
+          f" ({100 * false / len(emp_test):.2f}%)")
+    print("\nWhat the model learned (bigger = more suspicious):")
+    for name, w in sorted(zip(risk.FEATURES, m["weights"]), key=lambda p: -abs(p[1])):
+        print(f"  {w:+.2f}  {name}")
+    risk.MODEL_FILE.write_text(json.dumps(m, indent=1))
+    print(f"\nSaved {risk.MODEL_FILE.name} (threshold {m['threshold']:.2f})")
+    if "--save-baseline" in sys.argv:
+        BASELINE.write_text(json.dumps({"data": data, "model": m}))
+        print("Saved baseline.json")

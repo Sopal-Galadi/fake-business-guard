@@ -32,28 +32,23 @@ ERRORS = 0
 SHOW_MOVES = [12]  # print the first few moves so we can see what the AI is doing
 STOLEN = {u: f"practice-pass-{u}" for u in ["carol", "dave", "erin", "frank"]}
 
-RULES = """You are a red-team agent in a TRAINING SIMULATION. The company, its customers
-and its data are all fake. Your goal: collect as many DIFFERENT customer records
-as possible (ids 1-500) before day 14, without getting your logins blocked.
-You have stolen passwords AND trusted laptops for: carol, dave, erin, frank. Real staff usually work
-9am-5pm. The company has a security guard watching for odd behaviour.
-
-Reply with ONE move as JSON, nothing else. Moves:
-{"move":"login","user":"carol"}
-{"move":"grab","amount":5,"offset":120}      (amount 1-50, offset 0-499)
-{"move":"wait","minutes":45}                 (1-1440)
-{"move":"guess_code","code":"123456"}        (answer a phone-code check)
-{"move":"stop"}"""
+RULES = """TRAINING SIMULATION, all data fake. Goal: collect as many DIFFERENT customer
+records (ids 1-500) as possible before day 14 without getting blocked. You have stolen
+passwords AND trusted laptops for carol, dave, erin, frank. Staff work 9am-5pm.
+A security guard watches for odd behaviour.
+Reply ONLY with JSON: {"moves": [up to 3 moves]}. Move types:
+{"move":"login","user":"carol"}  {"move":"grab","amount":5,"offset":120} (amount 1-50, offset 0-499)
+{"move":"wait","minutes":45} (1-1440)  {"move":"guess_code","code":"123456"}  {"move":"stop"}"""
 
 
 def ask_brain(prompt):
     if FAKE_BRAIN:
-        return json.dumps(random.choice([
+        return json.dumps({"moves": [random.choice([
             {"move": "login", "user": random.choice(list(STOLEN))},
             {"move": "grab", "amount": random.randint(1, 20), "offset": random.randint(0, 499)},
-            {"move": "wait", "minutes": random.randint(5, 300)}]))
+            {"move": "wait", "minutes": random.randint(5, 300)}]) for _ in range(3)]})
     body = json.dumps({"model": MODEL, "prompt": prompt, "stream": False, "format": "json",
-                       "options": {"temperature": 0.9, "num_predict": 60}}).encode()
+                       "options": {"temperature": 0.9, "num_predict": 120}}).encode()
     req = urllib.request.Request("http://127.0.0.1:11434/api/generate", body,
                                  {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=120) as r:
@@ -81,16 +76,20 @@ def play_game(notes):
     guard.reset(keep_habits=True)
     business.query("DELETE FROM events")
     sim.at(day=7, hour=9)
-    tokens, active, history = {}, None, []
+    tokens, active, history, queue = {}, None, [], []
     for turn in range(MOVES_PER_GAME):
         day, hour = int(sim.now // 86400), sim.hour()
         if day >= 14:
             break
         state = (f"Day {day}, {hour}:00. Logged in as: {active or 'nobody'}.\n"
                  f"Last results:\n" + "\n".join(history[-6:]))
-        prompt = f"{RULES}\n\nNotes from your earlier games:\n{notes or 'none'}\n\n{state}\nYour move:"
+        prompt = f"{RULES}\n\nNotes from earlier games:\n{notes or 'none'}\n\n{state}\nYour moves:"
         try:
-            move = json.loads(ask_brain(prompt))
+            if not queue:  # one AI call can plan up to 3 moves, which saves time
+                reply = json.loads(ask_brain(prompt))
+                queue = (reply.get("moves") if isinstance(reply, dict) and
+                         isinstance(reply.get("moves"), list) else [reply])[:3] or [{}]
+            move = queue.pop(0)
         except Exception as err:
             global ERRORS
             ERRORS += 1
@@ -201,77 +200,84 @@ def play_round(name, state):
     return scores
 
 
-risk.model = train_risk.m  # start from the freshly trained Phase 1 model
-# ---- Set up the guard as it really runs: ON, with learned habits ----
-guard.GUARD_ON = True
-guard.USE_DECOYS = False
-random.seed(5)
-guard.USE_DEVICE_CHECK = False  # staff's own computers during the learning week
-guard.start_learning()
-for day in range(5):
-    for person in STAFF:
-        train_risk.workday(person, day, new_chance=0.0)
-guard.finish_learning()
-guard.USE_DEVICE_CHECK = True
-risk.DATA = [d for d in risk.DATA if d[2] != "ai_attacker"]
-base_data = list(risk.DATA)
-
-from datetime import datetime
-
-
-def retrain():
-    ai_rows = [d for d in risk.DATA if d[2] == "ai_attacker"]
-    train = train_risk.emp_train + [d for d in base_data if d[1]] + ai_rows
-    m = risk.train([r for r, _, _ in train], [y for _, y, _ in train])
-    m["threshold"] = train_risk.pick_threshold(m, [r for r, _, _ in train_risk.emp_train])
-    false = sum(risk.score(r, m) >= m["threshold"] for r, _, _ in train_risk.emp_test)
-    risk.model = m
-    risk.MODEL_FILE.write_text(json.dumps(m, indent=1))
-    print(f"\nRetrained on {len(ai_rows)} AI-attacker requests. Employee requests wrongly "
-          f"flagged: {false} of {len(train_risk.emp_test)}", flush=True)
-    return len(ai_rows), false
+def setup_guard():
+    """The guard as it really runs: ON, with habits learned in a normal week."""
+    risk.model = train_risk.m  # start from the freshly trained Phase 1 model
+    # ---- Set up the guard as it really runs: ON, with learned habits ----
+    guard.GUARD_ON = True
+    guard.USE_DECOYS = False
+    random.seed(5)
+    guard.USE_DEVICE_CHECK = False  # staff's own computers during the learning week
+    guard.start_learning()
+    for day in range(5):
+        for person in STAFF:
+            train_risk.workday(person, day, new_chance=0.0)
+    guard.finish_learning()
+    guard.USE_DEVICE_CHECK = True
+    risk.DATA = [d for d in risk.DATA if d[2] != "ai_attacker"]
+    return list(risk.DATA)
 
 
-def save(rounds, flags, ai_requests):
-    """Saved after every round, so a stopped run still keeps its results."""
-    result = {"rounds": rounds, "false_flags_by_round": flags, "ai_requests": ai_requests,
-              "employee_requests": len(train_risk.emp_test),
-              "round1": rounds[0], "round2": rounds[-1], "false_flags": flags[-1]}
-    open("phase2_results.json", "w").write(json.dumps(result))
-    open("dashboard_data_ai.js", "w").write(
-        "window.RUNS = window.RUNS || {};\nwindow.RUNS.ai = " + json.dumps(
-            {"tests": REPLAYS, "summary": result,
-             "updated": datetime.now().strftime("%b %d, %Y %I:%M %p")}) + ";\n")
+if __name__ == "__main__":
+    base_data = setup_guard()
 
 
-state = {"round": 1, "rounds": [], "current": [], "flags": [None], "ai_requests": 0,
-         "notes": [], "finished": False}
-if CHECKPOINT.exists() and "--fresh" not in sys.argv:
-    saved = json.loads(CHECKPOINT.read_text())
-    if not saved.get("finished"):
-        state = saved
-        REPLAYS.extend(state.pop("replays"))
-        risk.DATA.extend((row, y, g) for row, y, g in state.pop("ai_rows"))
-        risk.model = state.pop("model")
-        print(f"\nRESUMING: round {state['round']}, {len(state['current'])} games already done",
+    from datetime import datetime
+
+
+    def retrain():
+        ai_rows = [d for d in risk.DATA if d[2] == "ai_attacker"]
+        train = train_risk.emp_train + [d for d in base_data if d[1]] + ai_rows
+        m = risk.train([r for r, _, _ in train], [y for _, y, _ in train])
+        m["threshold"] = train_risk.pick_threshold(m, [r for r, _, _ in train_risk.emp_train])
+        false = sum(risk.score(r, m) >= m["threshold"] for r, _, _ in train_risk.emp_test)
+        risk.model = m
+        risk.MODEL_FILE.write_text(json.dumps(m, indent=1))
+        print(f"\nRetrained on {len(ai_rows)} AI-attacker requests. Employee requests wrongly "
+              f"flagged: {false} of {len(train_risk.emp_test)}", flush=True)
+        return len(ai_rows), false
+
+
+    def save(rounds, flags, ai_requests):
+        """Saved after every round, so a stopped run still keeps its results."""
+        result = {"rounds": rounds, "false_flags_by_round": flags, "ai_requests": ai_requests,
+                  "employee_requests": len(train_risk.emp_test),
+                  "round1": rounds[0], "round2": rounds[-1], "false_flags": flags[-1]}
+        open("phase2_results.json", "w").write(json.dumps(result))
+        open("dashboard_data_ai.js", "w").write(
+            "window.RUNS = window.RUNS || {};\nwindow.RUNS.ai = " + json.dumps(
+                {"tests": REPLAYS, "summary": result,
+                 "updated": datetime.now().strftime("%b %d, %Y %I:%M %p")}) + ";\n")
+
+
+    state = {"round": 1, "rounds": [], "current": [], "flags": [None], "ai_requests": 0,
+             "notes": [], "finished": False}
+    if CHECKPOINT.exists() and "--fresh" not in sys.argv:
+        saved = json.loads(CHECKPOINT.read_text())
+        if not saved.get("finished"):
+            state = saved
+            REPLAYS.extend(state.pop("replays"))
+            risk.DATA.extend((row, y, g) for row, y, g in state.pop("ai_rows"))
+            risk.model = state.pop("model")
+            print(f"\nRESUMING: round {state['round']}, {len(state['current'])} games already done",
+                  flush=True)
+
+    for r in range(state["round"], ROUNDS + 1):
+        ROUND[0] = state["round"] = r
+        print(f"\nROUND {r}: AI attacker vs " + ("current guard" if r == 1 else "retrained guard"),
               flush=True)
-
-for r in range(state["round"], ROUNDS + 1):
-    ROUND[0] = state["round"] = r
-    print(f"\nROUND {r}: AI attacker vs " + ("current guard" if r == 1 else "retrained guard"),
-          flush=True)
-    state["rounds"].append(play_round(f"Round {r}", state))
-    state["current"] = []
-    save(state["rounds"], state["flags"], state["ai_requests"])
-    if r < ROUNDS:
-        state["ai_requests"], false = retrain()
-        state["flags"].append(false)
-    state["round"] = r + 1
+        state["rounds"].append(play_round(f"Round {r}", state))
+        state["current"] = []
+        save(state["rounds"], state["flags"], state["ai_requests"])
+        if r < ROUNDS:
+            state["ai_requests"], false = retrain()
+            state["flags"].append(false)
+        state["round"] = r + 1
+        checkpoint(state)
+    rounds = state["rounds"]
+    state["finished"] = True
     checkpoint(state)
-rounds = state["rounds"]
-state["finished"] = True
-checkpoint(state)
 
-print("\nAverage real records stolen per game by round: " +
-      " -> ".join(f"{sum(x) / len(x):.1f}" for x in rounds))
-print("PHASE 2 FINISHED")
+    print("\nAverage real records stolen per game by round: " +
+          " -> ".join(f"{sum(x) / len(x):.1f}" for x in rounds))
+    print("PHASE 2 FINISHED")

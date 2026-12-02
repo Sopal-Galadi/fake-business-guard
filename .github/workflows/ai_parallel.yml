@@ -1,0 +1,135 @@
+name: AI attacker (parallel)
+
+# One workflow run = one round. 10 GitHub computers each play one attack at the
+# same time, then a final job collects results, retrains, saves everything to the
+# "results" branch and starts the next round.
+on:
+  workflow_dispatch:
+    inputs:
+      round: {description: "Round to play (1 = start fresh)", default: "1"}
+      rounds: {description: "Total rounds", default: "4"}
+      games: {description: "Attacks per round (parallel computers)", default: "10"}
+      moves: {description: "Max moves per attack", default: "120"}
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency: ai-attacker
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs:
+      games: ${{ steps.list.outputs.games }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Load state from earlier rounds
+        if: ${{ inputs.round != '1' }}
+        run: |
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ secrets.GITHUB_TOKEN }}' | base64 -w0)" \
+            fetch --depth 1 https://github.com/${{ github.repository }} results:results
+          git show results:state.json > state.json
+          git show results:baseline.json > baseline.json
+      - name: Train the starting model once (round 1 only)
+        if: ${{ inputs.round == '1' }}
+        run: |
+          pip install -q flask faker
+          python create_business.py
+          python train_risk.py --save-baseline
+      - id: list
+        run: echo "games=$(python3 -c 'print(list(range(1, ${{ inputs.games }} + 1)))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prep
+          path: |
+            baseline.json
+            state.json
+          if-no-files-found: warn
+
+  play:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJSON(needs.prep.outputs.games) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}   # no GitHub token in the lab folder
+      - uses: actions/download-artifact@v4
+        with: {name: prep}
+      - name: Cache the AI model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama
+          key: ollama-qwen2.5-3b
+      - name: Install the AI model (internet still on)
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama 2>/dev/null || true
+          (ollama serve >/tmp/ollama-setup.log 2>&1 &) && sleep 6
+          ollama pull qwen2.5:3b
+          pkill -x ollama || true
+          docker build -q -t lab lab/
+      - name: Play one attack inside a container with NO network
+        run: |
+          docker run --rm --network none \
+            -v "$PWD":/lab \
+            -v /usr/local/bin/ollama:/usr/local/bin/ollama:ro \
+            -v /usr/local/lib/ollama:/usr/local/lib/ollama:ro \
+            -v "$HOME/.ollama":/root/.ollama \
+            lab bash -c "
+              python -c \"import urllib.request as u; u.urlopen('https://example.com', timeout=3)\" 2>/dev/null && echo 'INTERNET OPEN - STOPPING' && exit 1
+              echo 'Network check: no internet inside the lab (good)'
+              (ollama serve >/tmp/ollama.log 2>&1 &); sleep 8
+              python create_business.py
+              python -u ai_round.py play --round=${{ inputs.round }} --game=${{ matrix.game }} --moves=${{ inputs.moves }}
+            " 2>&1 | tee log_${{ inputs.round }}_${{ matrix.game }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: game-${{ matrix.game }}
+          path: |
+            game_*.json
+            log_*.txt
+
+  gather:
+    needs: [prep, play]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: prep}
+      - uses: actions/download-artifact@v4
+        with: {pattern: game-*, merge-multiple: true}
+      - name: Collect results and retrain
+        run: |
+          pip install -q flask faker
+          python create_business.py
+          python ai_round.py gather --round=${{ inputs.round }} | tee summary_${{ inputs.round }}.txt
+      - name: Save to the results branch
+        run: |
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ secrets.GITHUB_TOKEN }}' | base64 -w0)" \
+            fetch --depth 1 https://github.com/${{ github.repository }} results:results 2>/dev/null || true
+          mkdir -p out/logs
+          if git rev-parse --verify results >/dev/null 2>&1 && [ "${{ inputs.round }}" != "1" ]; then
+            for f in $(git ls-tree -r --name-only results logs/); do git show results:$f > out/$f; done
+          fi
+          cp state.json baseline.json dashboard_data_ai.js phase2_results.json out/
+          cp log_*.txt summary_*.txt out/logs/ 2>/dev/null || true
+          cd out && git init -q -b results
+          git -c user.name=lab-bot -c user.email=lab-bot@users.noreply.github.com add -A
+          git -c user.name=lab-bot -c user.email=lab-bot@users.noreply.github.com commit -qm "Results after round ${{ inputs.round }}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" results
+      - name: Start the next round
+        if: ${{ fromJSON(inputs.round) < fromJSON(inputs.rounds) }}
+        env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+        run: |
+          gh workflow run ai_parallel.yml --ref ${{ github.ref_name }} \
+            -f round=$(( ${{ inputs.round }} + 1 )) -f rounds=${{ inputs.rounds }} \
+            -f games=${{ inputs.games }} -f moves=${{ inputs.moves }}
