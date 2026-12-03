@@ -30,7 +30,8 @@ def play(rnd, game):
     random.seed(rnd * 1000 + game)
     g.ROUND[0] = rnd
     risk.LABEL, risk.GROUP = 1, "ai_attacker"
-    stolen, summary = g.play_game("\n".join(state["notes"][-3:]))
+    notes = ([state["best"]["note"]] if state.get("best") else []) + state["notes"][-3:]
+    stolen, summary = g.play_game("\n".join(notes))
     risk.LABEL = None
     replay = g.REPLAYS[-1]
     replay["name"] = f"Round {rnd} · game {game}"
@@ -53,6 +54,10 @@ def gather(rnd):
     ranked = sorted(games, key=lambda x: -x["stolen"])
     state["notes"] += [f"Round {rnd}, attack {x['game']}: {x['summary']}"
                        for x in ranked[:2] + ranked[-1:]]
+    # Always remember the best attack ever, so failures alone can't teach "do nothing".
+    if ranked[0]["stolen"] > state.get("best", {}).get("stolen", -1):
+        state["best"] = {"stolen": ranked[0]["stolen"],
+                         "note": f"BEST SO FAR (round {rnd}): {ranked[0]['summary']}"}
 
     # Retrain the risk model on everything the AI has done so far.
     base = [d for d in train_risk.data if d[1]]

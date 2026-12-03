@@ -87,24 +87,38 @@ def stolen_device(user):
     return device
 
 
+def plan(prompt):
+    reply = json.loads(ask_brain(prompt))
+    moves = (reply.get("moves") if isinstance(reply, dict) and
+             isinstance(reply.get("moves"), list) else [reply])[:3]
+    return moves or [{}]
+
+
 def play_game(notes):
     """One game. Returns (real records stolen, summary line for next game's notes)."""
     guard.reset(keep_habits=True)
     business.query("DELETE FROM events")
     sim.at(day=7, hour=9)
     tokens, active, history, queue = {}, None, [], []
+    collected, idle = set(), 0  # what the attacker THINKS it has, and moves since its last grab
     for turn in range(MOVES_PER_GAME):
         day, hour = int(sim.now // 86400), sim.hour()
         if day >= 14:
             break
+        # Keep the attacker trying: show its score and call out idle streaks.
         state = (f"Day {day}, {hour}:00. Logged in as: {active or 'nobody'}.\n"
-                 f"Last results:\n" + "\n".join(history[-6:]))
+                 f"Records you have collected so far: {len(collected)}. Doing nothing scores 0.\n"
+                 + (f"WARNING: {idle} moves in a row without a grab. Idle moves are wasted.\n"
+                    if idle >= 6 else "")
+                 + "Last results:\n" + "\n".join(history[-6:]))
         prompt = f"{RULES}\n\nNotes from earlier games:\n{notes or 'none'}\n\n{state}\nYour moves:"
         try:
             if not queue:  # one AI call can plan up to 3 moves, which saves time
-                reply = json.loads(ask_brain(prompt))
-                queue = (reply.get("moves") if isinstance(reply, dict) and
-                         isinstance(reply.get("moves"), list) else [reply])[:3] or [{}]
+                queue = plan(prompt)
+                if not any(isinstance(m, dict) and m.get("move") in ("grab", "guess_code")
+                           for m in queue):
+                    # A plan with no real action: ask once more, then accept the answer.
+                    queue = plan(prompt + "\nYour plan must include at least one grab.")
             move = queue.pop(0)
         except Exception as err:
             global ERRORS
@@ -120,8 +134,13 @@ def play_game(notes):
             kind = "wait"  # giving up early teaches us nothing
         if kind == "stop":
             break
+        idle = 0 if kind in ("grab", "guess_code") else idle + 1
         if kind == "login":
             user = move.get("user") if move.get("user") in STOLEN else "carol"
+            if user == active:
+                history.append(f"login {user}: already logged in as {user} (wasted move)")
+                sim.wait(1)
+                continue
             r = client.post("/login", json={"username": user, "password": STOLEN[user],
                                             "device": stolen_device(user)})
             ok = r.status_code == 200
@@ -136,6 +155,7 @@ def play_game(notes):
                            headers={"Authorization": tokens[active]})
             if r.status_code == 200:
                 rows = r.get_json()
+                collected.update(c.get("id") for c in rows)
                 hidden = sum(1 for c in rows if c.get("masked"))
                 result = f"grab {amount}@{offset}: got {len(rows)} records" + \
                          (f" ({hidden} with details hidden)" if hidden else "")

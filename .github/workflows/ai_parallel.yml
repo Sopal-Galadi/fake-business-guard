@@ -92,6 +92,7 @@ jobs:
               python create_business.py
               python -u ai_round.py play --round=${{ inputs.round }} --game=${{ matrix.game }} --moves=${{ inputs.moves }} --level=${{ inputs.level }}
             " 2>&1 | tee log_${{ inputs.round }}_${{ matrix.game }}.txt
+          sudo chown -R "$USER" "$HOME/.ollama" .   # so the model cache can be saved
       - uses: actions/upload-artifact@v4
         if: always()
         with:
