@@ -13,6 +13,21 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import socket
+
+if "--localhost-only" in sys.argv:
+    # Sandbox on machines where networking can't be switched off (e.g. Kaggle):
+    # this process may only talk to itself (the local AI model), nothing else.
+    _connect = socket.socket.connect
+
+    def _local_only(self, address):
+        host = address[0] if isinstance(address, tuple) else address
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            raise PermissionError(f"lab sandbox: no network access to {host}")
+        return _connect(self, address)
+
+    socket.socket.connect = _local_only
+
 import ai_game as g  # loads baseline.json via train_risk, so no retraining from scratch
 import risk
 import train_risk

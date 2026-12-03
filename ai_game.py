@@ -28,7 +28,7 @@ MOVES_PER_GAME = arg("moves", 60)
 ROUNDS = arg("rounds", 2)
 LEVEL = arg("level", 1)  # attacker ladder step: 1 baseline, 2 sees why it was blocked
 FAKE_BRAIN = "--fake-brain" in sys.argv
-MODEL = "qwen2.5:3b"
+MODEL = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--model=")), "qwen2.5:3b")
 ERRORS = 0
 SHOW_MOVES = [12]  # print the first few moves so we can see what the AI is doing
 STOLEN = {u: f"practice-pass-{u}" for u in ["carol", "dave", "erin", "frank"]}
