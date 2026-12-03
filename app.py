@@ -8,6 +8,7 @@ from flask import Flask, jsonify, request
 from werkzeug.security import check_password_hash
 
 import guard
+import risk
 
 DB = Path(__file__).parent / "business.db"
 app = Flask(__name__)
@@ -172,6 +173,9 @@ def customers():
     want_full = request.args.get("full") == "1"
     session = sessions[request.headers.get("Authorization", "")]
     if session.get("shadow") or caught(username):
+        # Still record how the caught attacker behaves, so the risk model can learn
+        # from it (only stored while a training harness labels the data).
+        risk.observe(username, guard.clock(), amount, start)
         return deceive(username, amount, start, "shadow session")
 
     # Device check: a password alone isn't enough. A login from a computer that
