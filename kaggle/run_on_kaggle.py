@@ -19,7 +19,14 @@ subprocess.run("pip install -q flask faker", shell=True, check=True)
 print("Code ready")
 
 # 2. Install the local AI model runner and download the attacker model (~9 GB)
-subprocess.run("curl -fsSL https://ollama.com/install.sh | sh > /dev/null", shell=True, check=True)
+# The installer needs zstd (and lspci to find the GPU), which Kaggle's image may lack.
+subprocess.run("apt-get install -y -q zstd pciutils > /dev/null 2>&1 || "
+               "(apt-get update -q > /dev/null && apt-get install -y -q zstd pciutils > /dev/null)",
+               shell=True)
+r = subprocess.run("curl -fsSL https://ollama.com/install.sh | sh", shell=True,
+                   capture_output=True, text=True)
+print(r.stdout[-1500:], r.stderr[-1500:])
+r.check_returncode()
 import time
 subprocess.Popen(["ollama", "serve"], stdout=open("/tmp/ollama.log", "w"), stderr=subprocess.STDOUT)
 time.sleep(8)
