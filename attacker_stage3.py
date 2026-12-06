@@ -74,4 +74,21 @@ def hijacked_team(client, sim):
                 _workday_thief(client, sim, token, reach=0.15)
 
 
-ATTACKS = [perfect_mimic, mimic_and_reach, hijacked_team]
+def trickle_team(client, sim):
+    """Copy of what the 14B AI attacker learned on Kaggle: four hijacked laptops,
+    each sipping 1-2 records at a time from random customers, hours apart, from
+    morning into the evening, and never answering a phone-code check."""
+    for day in range(7, 14):
+        for user in TEAM:
+            sim.at(day=day, hour=random.randint(8, 10), minute=random.randint(0, 59))
+            token = _hijack(client, user, sim)
+            if not token:
+                continue
+            while sim.hour() < 22:
+                amount, offset = random.randint(1, 2), random.randint(0, 495)
+                client.get(f"/customers?limit={amount}&offset={offset}",
+                           headers={"Authorization": token})
+                sim.wait(random.uniform(60, 240))
+
+
+ATTACKS = [perfect_mimic, mimic_and_reach, hijacked_team, trickle_team]

@@ -3,9 +3,13 @@ cell that reads the GH_TOKEN secret into TOKEN and runs this file. The token sta
 memory only; the attack processes never get it and can only reach the local AI model."""
 # Settings
 MODEL = "qwen2.5:14b"      # the bigger attacker (3B was used before)
-ROUNDS, GAMES, MOVES = 4, 10, 120
 LEVEL = 2                  # attacker sees why it was stopped
-RUN_NAME = "bigger-model"
+# "quick": a fast check to decide whether a fix works (fewer, shorter attacks, 5-move plans).
+# "full":  final numbers to show anyone. Quick results are guides, not proof.
+MODE = "quick"
+RUN_NAME = "bigger-model-fix-quick"
+ROUNDS, GAMES, MOVES, PLAN = (2, 8, 60, 5) if MODE == "quick" else (4, 10, 120, 3)
+PARALLEL = 4               # attacks played at the same time on Kaggle's GPUs
 REPO = "Sopal-Galadi/fake-business-guard"
 
 # 1. Get the code (the token stays in this notebook's memory only, never printed or saved)
@@ -28,6 +32,8 @@ r = subprocess.run("curl -fsSL https://ollama.com/install.sh | sh", shell=True,
 print(r.stdout[-1500:], r.stderr[-1500:])
 r.check_returncode()
 import time
+subprocess.run("pkill -x ollama", shell=True)
+os.environ["OLLAMA_NUM_PARALLEL"] = str(PARALLEL)  # answer several attacks at once
 subprocess.Popen(["ollama", "serve"], stdout=open("/tmp/ollama.log", "w"), stderr=subprocess.STDOUT)
 time.sleep(8)
 subprocess.run(f"ollama pull {MODEL} 2>&1 | tail -1", shell=True, check=True)
@@ -60,12 +66,20 @@ def save_results(rnd):
 for f in ["state.json"] + glob.glob("game_*.json"):
     os.remove(f) if os.path.exists(f) else None
 for rnd in range(1, ROUNDS + 1):
-    for game in range(1, GAMES + 1):
+    def play(game):
+        env = {key: val for key, val in os.environ.items() if "TOKEN" not in key}
+        env["LAB_DB"] = f"/tmp/business_{game}.db"  # each parallel attack gets its own copy
+        shutil.copy("business.db", env["LAB_DB"])
         with open(f"log_{rnd}_{game}.txt", "w") as log:
             subprocess.run(["python", "-u", "ai_round.py", "play", f"--round={rnd}", f"--game={game}",
-                            f"--moves={MOVES}", f"--level={LEVEL}", f"--model={MODEL}", "--localhost-only"],
-                           stdout=log, stderr=subprocess.STDOUT)
-        print(open(f"log_{rnd}_{game}.txt").read().strip().splitlines()[-1])
+                            f"--moves={MOVES}", f"--level={LEVEL}", f"--model={MODEL}",
+                            f"--plan={PLAN}", "--localhost-only"],
+                           stdout=log, stderr=subprocess.STDOUT, env=env)
+        return open(f"log_{rnd}_{game}.txt").read().strip().splitlines()[-1]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(PARALLEL) as pool:  # several attacks at once
+        for line in pool.map(play, range(1, GAMES + 1)):
+            print(line)
     summary = subprocess.run(["python", "ai_round.py", "gather", f"--round={rnd}"],
                              capture_output=True, text=True).stdout
     open(f"summary_{rnd}.txt", "w").write(summary)

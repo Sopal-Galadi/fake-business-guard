@@ -10,10 +10,10 @@ from werkzeug.security import check_password_hash
 import guard
 import risk
 
-DB = Path(__file__).parent / "business.db"
+import os
+DB = Path(os.environ.get("LAB_DB") or Path(__file__).parent / "business.db")  # LAB_DB: a private copy per parallel attack
 app = Flask(__name__)
 sessions = {}  # token -> {"user", "verified_until", "known_device"}
-free_unfamiliar = {}  # (user, day) -> unfamiliar customers shown without a check
 phones = {}    # username -> the last code "texted" to that person's phone
 wrong_codes = {}  # username -> wrong codes in a row
 devices = {}   # device token -> (username, trusted until): "remember this computer"
@@ -80,6 +80,7 @@ def log(username, action, amount, decision, customer_ids=(), masked_ids=()):
 def ask_for_proof(username, action, amount, reason):
     """Text a one-time code to the employee's phone and refuse until it's entered."""
     phones[username] = f"{secrets.randbelow(1_000_000):06d}"
+    guard.check_asked(username)
     log(username, action, amount, f"asked for proof: {reason}")
     return jsonify(error=f"Please confirm it's you: {reason}", proof_required=True), 401
 
@@ -148,6 +149,7 @@ def verify():
     if username in phones and secrets.compare_digest(code, phones[username]):
         del phones[username]
         wrong_codes[username] = 0
+        guard.check_passed(username)
         session["verified_until"] = guard.clock() + guard.TRUSTED_HOURS * 3600
         device = secrets.token_hex(16)
         devices[device] = (username, guard.clock() + guard.TRUSTED_DEVICE_DAYS * 86400)
@@ -211,10 +213,7 @@ def customers():
     hide = guard.GUARD_ON and guard.USE_PROOF and not verified
     unfamiliar = [row for row in rows if not guard.is_familiar(username, row["id"])]
     # A few new customers a day is normal work, so they're shown without a check.
-    day = int(guard.clock() // 86400)
-    used = free_unfamiliar.get((username, day), 0)
-    if hide and unfamiliar and used + len(unfamiliar) <= guard.FREE_UNFAMILIAR_PER_DAY:
-        free_unfamiliar[(username, day)] = used + len(unfamiliar)
+    if hide and unfamiliar and guard.free_unfamiliar_ok(username, len(unfamiliar)):
         unfamiliar = []
     if hide and want_full and unfamiliar:
         return ask_for_proof(username, "get_customers", amount,

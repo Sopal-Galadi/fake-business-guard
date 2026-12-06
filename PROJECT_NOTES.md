@@ -31,3 +31,9 @@
 - Lockout fix: too many wrong passwords from UNKNOWN computers only shuts out unknown computers (fake login); the employee's trusted laptop still works. New test "Staff after guessing" passes. 20/21 tests, 0.8 checks/person/week.
 - Runs are kept separately on the results branch (runs/<run_name>/), and build_ai_dashboard.py builds a dashboard that compares them (ladder table + run picker).
 - Merge to main only after the baseline run finishes, then move its results into runs/baseline/.
+
+## Dec 6: closing the gap the 14B attacker found
+- Kaggle run (qwen2.5:14b, level 2): 3.4 -> 11.5 -> 8.1 -> 11.2 real records per attack. It sipped 1-2 records at a time, hours apart, mostly through the "3 new customers a day without a check" allowance on every stolen account.
+- Fixes: no free allowance within 24 h of an unanswered check; company-wide cap of 8 free lookups a day; 4 ignored checks in 24 h = caught (fake data).
+- New scripted test "Trickle team" copies the trick: 80 -> 14 real records. Staff checks 1.2 -> 0.8 per person per week. 21/22 tests.
+- Faster Kaggle runs: 4 attacks in parallel (each with its own copy of the database), quick-check mode (2 rounds x 8 attacks x 60 moves, 5-move plans) for decisions only; full mode for final numbers.

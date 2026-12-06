@@ -19,6 +19,8 @@ USE_DECOYS = True
 USE_PROOF = True
 USE_DEVICE_CHECK = True  # new computers must pass a phone-code check first
 FREE_UNFAMILIAR_PER_DAY = 3  # new customers a day anyone may open without a check
+COMPANY_FREE_PER_DAY = 8     # ...but across the whole company, at most this many a day
+MAX_UNANSWERED_CHECKS = 4    # phone-code checks ignored within 24 h before an account is treated as caught
 USE_RISK = True  # use the trained risk model (risk_model.json) if present
 TRUSTED_HOURS = 10  # after passing a proof check, don't ask again for this long
 TRUSTED_DEVICE_DAYS = 30  # "remember this computer": a device that passed a check
@@ -47,6 +49,8 @@ clock = time.time  # the scorecard swaps in a fake clock to simulate days
 wrong_passwords = defaultdict(deque)  # username -> times of wrong passwords (trusted laptop)
 wrong_passwords_untrusted = defaultdict(deque)  # same, from unknown computers
 untrusted_lock = {}  # username -> until when unknown computers may not log in
+free_used = {}       # (user or "company", day) -> unfamiliar customers shown without a check
+checks_asked = defaultdict(deque)  # username -> times a phone-code check was asked and not yet passed
 records_taken = defaultdict(deque)    # username -> (time, how many records)
 recent_requests = defaultdict(deque)  # username -> times of requests
 locked = {}                           # username -> (unlock time, reason)
@@ -72,6 +76,8 @@ def reset(keep_habits=False):
     """Forget everything (used between tests). Optionally keep learned habits."""
     risk.reset()
     untrusted_lock.clear()
+    free_used.clear()
+    checks_asked.clear()
     for memory in (wrong_passwords, wrong_passwords_untrusted, records_taken, recent_requests, locked, shadowed,
                    daily_records, customers_seen, last_page_end, pages_in_a_row,
                    unfamiliar_today, company_unfamiliar, company_contributors,
@@ -118,6 +124,40 @@ def hour_and_day(moment):
 def _forget_older_than(queue, seconds, now, get_time=lambda item: item):
     while queue and now - get_time(queue[0]) > seconds:
         queue.popleft()
+
+
+def free_unfamiliar_ok(username, count):
+    """The daily allowance of new customers without a check. Found by the 14B AI
+    attacker: it sipped 1-2 records at a time through every stolen account's
+    allowance. So: no allowance after a recent warning, and a company-wide cap."""
+    now = clock()
+    day = int(now // 86400)
+    if checks_asked[username] and now - checks_asked[username][-1] < 86400:
+        return False  # asked for proof in the last 24 h and hasn't passed it
+    mine = free_used.get((username, day), 0)
+    company = free_used.get(("company", day), 0)
+    if mine + count > FREE_UNFAMILIAR_PER_DAY or company + count > COMPANY_FREE_PER_DAY:
+        return False
+    free_used[(username, day)] = mine + count
+    free_used[("company", day)] = company + count
+    return True
+
+
+def check_asked(username):
+    """Real staff answer the code; an attacker can't, so ignored checks add up."""
+    if not GUARD_ON:
+        return
+    now = clock()
+    asked = checks_asked[username]
+    _forget_older_than(asked, 86400, now)
+    asked.append(now)
+    if len(asked) >= MAX_UNANSWERED_CHECKS:
+        lock(username, f"{len(asked)} phone-code checks ignored in 24 hours", minutes=24 * 60)
+        shadowed.add(username)
+
+
+def check_passed(username):
+    checks_asked[username].clear()
 
 
 def lock(username, reason, minutes=LOCK_MINUTES):
