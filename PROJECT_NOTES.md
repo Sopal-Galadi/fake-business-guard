@@ -39,3 +39,10 @@
 - Faster Kaggle runs: 4 attacks in parallel (each with its own copy of the database), quick-check mode (2 rounds x 8 attacks x 60 moves, 5-move plans) for decisions only; full mode for final numbers.
 - Quick check on GitHub (14B, fixed guard): round 2 fell from 11.5 to 6.5 records per attack; staff flags 3 of 1058. ~45% of what remains is the employees' OWN customers (insider-equivalent, not detectable by behaviour); ~55% comes through the company-wide free allowance.
 - Tried company cap 4: trickle unchanged (14 -> 15), staff checks 0.8 -> 1.3/week. Rejected; cap stays 8.
+
+## Stage 4: AI-style worst case (Dec 6)
+New attacker_stage4.py: patient_drip, team_split, probing (open) + copycat_edge, memory_replay (hidden: never trained on).
+First run: 25/27. Team split (4 hijacked laptops, 1 record/hour each) was NOT stopped (129 records).
+Fix: COMPANY_UNFAMILIAR_PER_WEEK = 60 (real staff peak 31/week). Team split now caught (79 stolen before the catch).
+Result: 26/27; only the perfect mimic passes undetected (known limit: needs per-person access limits + device attestation).
+Staff friction unchanged: 0.8 phone checks per person per week. risk.py now ignores clock going backwards.

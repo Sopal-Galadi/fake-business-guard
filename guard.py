@@ -43,6 +43,7 @@ DAILY_VOLUME_FACTOR = 2   # flag a day with more than 2x the usual busiest day
 MAX_UNFAMILIAR_PER_DAY = 20   # customers outside someone's usual set, per day
 MAX_UNFAMILIAR_PER_WEEK = 40  # ...and over any 7 days, for very patient thieves
 COMPANY_UNFAMILIAR_PER_DAY = 30  # all staff together: catches many stolen logins
+COMPANY_UNFAMILIAR_PER_WEEK = 60  # all staff over 7 days (real staff peak ~31): catches a team sipping slowly
 
 clock = time.time  # the scorecard swaps in a fake clock to simulate days
 
@@ -325,6 +326,13 @@ def record_taken(username, customer_ids):
         if unfamiliar:
             company_unfamiliar[day] += unfamiliar
             company_contributors[day].add(username)
+        week_total = sum(n for d, n in company_unfamiliar.items() if day - d < 7)
+        if week_total > COMPANY_UNFAMILIAR_PER_WEEK:
+            reason = "company-wide week: several accounts slowly pulling unfamiliar customers"
+            for d in range(day - 6, day + 1):
+                for person in company_contributors.get(d, ()):
+                    lock(person, reason, minutes=7 * 24 * 60)
+            return "block", reason
         if company_unfamiliar[day] > COMPANY_UNFAMILIAR_PER_DAY:
             reason = "company-wide spike: several accounts pulling unfamiliar customers"
             for person in company_contributors[day]:

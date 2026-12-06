@@ -65,7 +65,7 @@ def features(username, now, amount, offset):
         1.0 if last and offset == last[2] + last[1] else 0.0,
         timer,
         math.log1p(len(touched)),
-        math.log1p((now - last[0]) / 60) if last else 3.0,
+        math.log1p(max(0, now - last[0]) / 60) if last else 3.0,
         jump,
     ]
 

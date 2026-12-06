@@ -14,6 +14,7 @@ import app as business
 import attacker
 import attacker_stage2
 import attacker_stage3
+import attacker_stage4
 import guard
 
 client = business.app.test_client()
@@ -278,6 +279,12 @@ print("-" * 92)
 for attack in attacker_stage3.ATTACKS:
     guard.reset(keep_habits=True)
     attack_row(attack, lambda: attack(client, sim), 3)
+
+print(f"\nSTAGE 4: AI-style worst case (the last {len(attacker_stage4.HIDDEN)} are hidden: never trained on){title}")
+print("-" * 92)
+for attack in attacker_stage4.ATTACKS:
+    guard.reset(keep_habits=True)
+    attack_row(attack, lambda: attack(client, sim), 4)
 
 print("-" * 92)
 print(f"Passed {sum(results)} of {len(results)} tests.\n")
