@@ -6,8 +6,8 @@ MODEL = "qwen2.5:14b"      # the bigger attacker (3B was used before)
 LEVEL = 2                  # attacker sees why it was stopped
 # "quick": a fast check to decide whether a fix works (fewer, shorter attacks, 5-move plans).
 # "full":  final numbers to show anyone. Quick results are guides, not proof.
-MODE = "quick"
-RUN_NAME = "bigger-model-fix-quick"
+MODE = "full"
+RUN_NAME = "fix-full-14b"
 ROUNDS, GAMES, MOVES, PLAN = (2, 8, 60, 5) if MODE == "quick" else (4, 10, 120, 3)
 PARALLEL = 4               # attacks played at the same time on Kaggle's GPUs
 REPO = "Sopal-Galadi/fake-business-guard"

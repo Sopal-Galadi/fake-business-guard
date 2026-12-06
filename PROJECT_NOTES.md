@@ -37,3 +37,5 @@
 - Fixes: no free allowance within 24 h of an unanswered check; company-wide cap of 8 free lookups a day; 4 ignored checks in 24 h = caught (fake data).
 - New scripted test "Trickle team" copies the trick: 80 -> 14 real records. Staff checks 1.2 -> 0.8 per person per week. 21/22 tests.
 - Faster Kaggle runs: 4 attacks in parallel (each with its own copy of the database), quick-check mode (2 rounds x 8 attacks x 60 moves, 5-move plans) for decisions only; full mode for final numbers.
+- Quick check on GitHub (14B, fixed guard): round 2 fell from 11.5 to 6.5 records per attack; staff flags 3 of 1058. ~45% of what remains is the employees' OWN customers (insider-equivalent, not detectable by behaviour); ~55% comes through the company-wide free allowance.
+- Tried company cap 4: trickle unchanged (14 -> 15), staff checks 0.8 -> 1.3/week. Rejected; cap stays 8.
