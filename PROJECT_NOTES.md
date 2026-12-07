@@ -55,3 +55,9 @@ Total real records stolen over 19 attacks: rate 4032, anomaly 1897, guard 338.
 Staff friction: rate 0 checks (0 days ruined), anomaly 0.85 checks/person/week, guard 0.75/week; 0 days ruined for all.
 Caveats: guard was tuned on these attacks and baselines were not; anomaly's 0-record results on perfect mimic and copycat edge are an artifact (the attack scripts quit at the first challenge and the detector often challenges the first request of a day).
 Public CERT r4.2 file-log test (Kaggle): all three detectors caught <1% of bad days, so it says nothing; the data's signals are in USB/web/email, not file access. Not for the pitch.
+
+## Automatic tuning with a safety gate (Dec 7)
+tune.py: coordinate descent over 7 guard numbers; keeps a change only if open-attack records stolen fall, hidden attacks don't get worse, staff checks <= 1/person/week, no employee failure. Re-checked on seeds 1-3.
+Kept: COMPANY_FREE_PER_DAY 8 -> 6, COMPANY_UNFAMILIAR_PER_WEEK 60 -> 40. Open stolen 272/269/269 -> 237/244/234 (about 10-13% fewer), hidden unchanged (76->74, 5->5, 61->61), checks 0.75 -> 0.85/person/week.
+Rejected: FREE_UNFAMILIAR_PER_DAY 2 (open down but hidden 50 -> 81, i.e. overfitting), COMPANY_FREE_PER_DAY 4 (checks 1.3).
+Canaries: existing decoys already catch anything that touches them, and our attacker never reads record text, so canaries would add little here; skipped.

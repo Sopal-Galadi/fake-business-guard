@@ -1,0 +1,461 @@
+{
+ "start": {
+  "FREE_UNFAMILIAR_PER_DAY": 3,
+  "COMPANY_FREE_PER_DAY": 8,
+  "MAX_UNFAMILIAR_PER_DAY": 20,
+  "MAX_UNFAMILIAR_PER_WEEK": 40,
+  "COMPANY_UNFAMILIAR_PER_DAY": 30,
+  "COMPANY_UNFAMILIAR_PER_WEEK": 60,
+  "DAILY_VOLUME_FACTOR": 2
+ },
+ "best": {
+  "FREE_UNFAMILIAR_PER_DAY": 3,
+  "COMPANY_FREE_PER_DAY": 6,
+  "MAX_UNFAMILIAR_PER_DAY": 20,
+  "MAX_UNFAMILIAR_PER_WEEK": 40,
+  "COMPANY_UNFAMILIAR_PER_DAY": 30,
+  "COMPANY_UNFAMILIAR_PER_WEEK": 40,
+  "DAILY_VOLUME_FACTOR": 2
+ },
+ "base": {
+  "open": 288,
+  "hidden": 50,
+  "passed": 26,
+  "checks": 0.75,
+  "ruined": 0,
+  "emp_fail": 0
+ },
+ "final": {
+  "open": 263,
+  "hidden": 50,
+  "passed": 26,
+  "checks": 0.85,
+  "ruined": 0,
+  "emp_fail": 0
+ },
+ "log": [
+  {
+   "change": {
+    "FREE_UNFAMILIAR_PER_DAY": 1
+   },
+   "result": {
+    "open": 270,
+    "hidden": 74,
+    "passed": 27,
+    "checks": 1.75,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "FREE_UNFAMILIAR_PER_DAY": 2
+   },
+   "result": {
+    "open": 249,
+    "hidden": 81,
+    "passed": 27,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_FREE_PER_DAY": 4
+   },
+   "result": {
+    "open": 257,
+    "hidden": 27,
+    "passed": 26,
+    "checks": 1.3,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_FREE_PER_DAY": 6
+   },
+   "result": {
+    "open": 278,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_FREE_PER_DAY": 10
+   },
+   "result": {
+    "open": 297,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.7,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "MAX_UNFAMILIAR_PER_DAY": 10
+   },
+   "result": {
+    "open": 278,
+    "hidden": 50,
+    "passed": 25,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 1
+   }
+  },
+  {
+   "change": {
+    "MAX_UNFAMILIAR_PER_DAY": 15
+   },
+   "result": {
+    "open": 278,
+    "hidden": 50,
+    "passed": 25,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 1
+   }
+  },
+  {
+   "change": {
+    "MAX_UNFAMILIAR_PER_WEEK": 20
+   },
+   "result": {
+    "open": 278,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "MAX_UNFAMILIAR_PER_WEEK": 30
+   },
+   "result": {
+    "open": 278,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_UNFAMILIAR_PER_DAY": 20
+   },
+   "result": {
+    "open": 278,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_UNFAMILIAR_PER_DAY": 25
+   },
+   "result": {
+    "open": 278,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_UNFAMILIAR_PER_WEEK": 40
+   },
+   "result": {
+    "open": 263,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_UNFAMILIAR_PER_WEEK": 50
+   },
+   "result": {
+    "open": 273,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "DAILY_VOLUME_FACTOR": 1.5
+   },
+   "result": {
+    "open": 263,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "FREE_UNFAMILIAR_PER_DAY": 1
+   },
+   "result": {
+    "open": 247,
+    "hidden": 74,
+    "passed": 27,
+    "checks": 1.75,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "FREE_UNFAMILIAR_PER_DAY": 2
+   },
+   "result": {
+    "open": 223,
+    "hidden": 81,
+    "passed": 27,
+    "checks": 0.95,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_FREE_PER_DAY": 4
+   },
+   "result": {
+    "open": 241,
+    "hidden": 27,
+    "passed": 26,
+    "checks": 1.3,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_FREE_PER_DAY": 8
+   },
+   "result": {
+    "open": 271,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.75,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_FREE_PER_DAY": 10
+   },
+   "result": {
+    "open": 278,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.7,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "MAX_UNFAMILIAR_PER_DAY": 10
+   },
+   "result": {
+    "open": 263,
+    "hidden": 50,
+    "passed": 25,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 1
+   }
+  },
+  {
+   "change": {
+    "MAX_UNFAMILIAR_PER_DAY": 15
+   },
+   "result": {
+    "open": 263,
+    "hidden": 50,
+    "passed": 25,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 1
+   }
+  },
+  {
+   "change": {
+    "MAX_UNFAMILIAR_PER_WEEK": 20
+   },
+   "result": {
+    "open": 263,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "MAX_UNFAMILIAR_PER_WEEK": 30
+   },
+   "result": {
+    "open": 263,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_UNFAMILIAR_PER_DAY": 20
+   },
+   "result": {
+    "open": 263,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_UNFAMILIAR_PER_DAY": 25
+   },
+   "result": {
+    "open": 263,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_UNFAMILIAR_PER_WEEK": 50
+   },
+   "result": {
+    "open": 273,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "COMPANY_UNFAMILIAR_PER_WEEK": 60
+   },
+   "result": {
+    "open": 278,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "change": {
+    "DAILY_VOLUME_FACTOR": 1.5
+   },
+   "result": {
+    "open": 263,
+    "hidden": 50,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  }
+ ],
+ "seed_check": [
+  {
+   "seed": 1,
+   "start": {
+    "open": 272,
+    "hidden": 76,
+    "passed": 27,
+    "checks": 0.75,
+    "ruined": 0,
+    "emp_fail": 0
+   },
+   "tuned": {
+    "open": 237,
+    "hidden": 74,
+    "passed": 27,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "seed": 2,
+   "start": {
+    "open": 269,
+    "hidden": 5,
+    "passed": 26,
+    "checks": 0.75,
+    "ruined": 0,
+    "emp_fail": 0
+   },
+   "tuned": {
+    "open": 244,
+    "hidden": 5,
+    "passed": 26,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  },
+  {
+   "seed": 3,
+   "start": {
+    "open": 269,
+    "hidden": 61,
+    "passed": 27,
+    "checks": 0.75,
+    "ruined": 0,
+    "emp_fail": 0
+   },
+   "tuned": {
+    "open": 234,
+    "hidden": 61,
+    "passed": 27,
+    "checks": 0.85,
+    "ruined": 0,
+    "emp_fail": 0
+   }
+  }
+ ]
+}

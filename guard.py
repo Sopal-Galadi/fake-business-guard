@@ -29,7 +29,7 @@ USE_DECOYS = BASELINE is None
 USE_PROOF = True
 USE_DEVICE_CHECK = BASELINE is None  # new computers must pass a phone-code check first
 FREE_UNFAMILIAR_PER_DAY = 3  # new customers a day anyone may open without a check
-COMPANY_FREE_PER_DAY = 8     # ...but across the whole company, at most this many a day
+COMPANY_FREE_PER_DAY = 6     # ...but across the whole company, at most this many a day (tuned: 8 -> 6)
 MAX_UNANSWERED_CHECKS = 4    # phone-code checks ignored within 24 h before an account is treated as caught
 USE_RISK = True  # use the trained risk model (risk_model.json) if present
 TRUSTED_HOURS = 10  # after passing a proof check, don't ask again for this long
@@ -53,7 +53,7 @@ DAILY_VOLUME_FACTOR = 2   # flag a day with more than 2x the usual busiest day
 MAX_UNFAMILIAR_PER_DAY = 20   # customers outside someone's usual set, per day
 MAX_UNFAMILIAR_PER_WEEK = 40  # ...and over any 7 days, for very patient thieves
 COMPANY_UNFAMILIAR_PER_DAY = 30  # all staff together: catches many stolen logins
-COMPANY_UNFAMILIAR_PER_WEEK = 60  # all staff over 7 days (real staff peak ~31): catches a team sipping slowly
+COMPANY_UNFAMILIAR_PER_WEEK = 40  # all staff over 7 days (real staff peak ~31); tuned 60 -> 40
 
 clock = time.time  # the scorecard swaps in a fake clock to simulate days
 
@@ -429,3 +429,11 @@ def decoy_touched(username):
     # A decoy is a near-certain sign of theft, so lock for a full day.
     lock(username, "opened a decoy record", minutes=24 * 60)
     return True
+
+
+# Tuning harness: tune.py sets numbers through the environment, so many settings can
+# be tried at once without editing this file.
+import json as _json
+import os as _os
+for _k, _v in _json.loads(_os.environ.get("GUARD_OVERRIDES", "{}")).items():
+    globals()[_k] = _v

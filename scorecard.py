@@ -18,7 +18,7 @@ import attacker_stage4
 import guard
 
 client = business.app.test_client()
-random.seed(7)  # same "random" week every run, so results are comparable
+random.seed(int(__import__("os").environ.get("SCORECARD_SEED", 7)))  # same "random" week every run, so results are comparable
 STAFF = ["alice", "carol", "dave", "erin", "frank"]
 
 
@@ -329,7 +329,7 @@ if guard.GUARD_ON:
           f"{per_week(proof_way):.1f} phone-code checks per person per week\n")
 
 # Save everything for dashboard.html to replay.
-mode = guard.BASELINE or ("on" if guard.GUARD_ON else "off")
+mode = (guard.BASELINE or ("on" if guard.GUARD_ON else "off")) + __import__("os").environ.get("SCORECARD_TAG", "")
 data = json.dumps({"tests": timelines, "passed": sum(results), "total": len(results),
                    "friction": friction,
                    "updated": datetime.now().strftime("%b %d, %Y %I:%M %p")})
