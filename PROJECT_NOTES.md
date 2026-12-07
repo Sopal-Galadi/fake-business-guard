@@ -46,3 +46,12 @@ First run: 25/27. Team split (4 hijacked laptops, 1 record/hour each) was NOT st
 Fix: COMPANY_UNFAMILIAR_PER_WEEK = 60 (real staff peak 31/week). Team split now caught (79 stolen before the catch).
 Result: 26/27; only the perfect mimic passes undetected (known limit: needs per-person access limits + device attestation).
 Staff friction unchanged: 0.8 phone checks per person per week. risk.py now ignores clock going backwards.
+
+## Fair comparison vs simple alternatives (Dec 7)
+`python scorecard.py rate` and `python scorecard.py anomaly` run the same stage 1-4 attacks against:
+- rate: plain rate limit only (per request/minute/10 min/day).
+- anomaly: that rate limit + off-the-shelf IsolationForest on the same 9 request features, trained on the same learning week, flagged requests get the same phone-code check. Device check, masking, decoys, fakes all OFF for both baselines.
+Total real records stolen over 19 attacks: rate 4032, anomaly 1897, guard 338.
+Staff friction: rate 0 checks (0 days ruined), anomaly 0.85 checks/person/week, guard 0.75/week; 0 days ruined for all.
+Caveats: guard was tuned on these attacks and baselines were not; anomaly's 0-record results on perfect mimic and copycat edge are an artifact (the attack scripts quit at the first challenge and the detector often challenges the first request of a day).
+Public CERT r4.2 file-log test (Kaggle): all three detectors caught <1% of bad days, so it says nothing; the data's signals are in USB/web/email, not file access. Not for the pitch.

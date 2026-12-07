@@ -29,6 +29,7 @@ model = json.loads(MODEL_FILE.read_text()) if MODEL_FILE.exists() else None
 LABEL = None
 GROUP = None
 DATA = []
+LAST_ROW = None  # features of the most recent request (read by the baseline detectors)
 
 
 def reset():
@@ -72,7 +73,9 @@ def features(username, now, amount, offset):
 
 def observe(username, now, amount, offset):
     """Record a request and return its risk score (None if no model yet)."""
+    global LAST_ROW
     row = features(username, now, amount, offset)
+    LAST_ROW = row
     _history[username].append((now, amount, offset))
     if LABEL is not None:
         DATA.append((row, LABEL, GROUP))

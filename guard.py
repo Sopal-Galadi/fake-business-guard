@@ -13,11 +13,21 @@ from collections import defaultdict, deque
 
 # Run "scorecard.py off" to see what happens with no guard at all.
 GUARD_ON = "off" not in sys.argv
-USE_DECOYS = True
+# Fair-comparison baselines, run as "scorecard.py rate" or "scorecard.py anomaly":
+#   rate    - only a plain rate limit (per request, per minute, per 10 min, per day)
+#   anomaly - the same rate limit PLUS an off-the-shelf IsolationForest on the same request features, trained
+#             on the same learning week; flagged requests get the same phone-code check
+# Both baselines have the guard's extras (device check, masking, decoys, fakes) off.
+import os
+_DEBUG = bool(os.environ.get("ANOM_DEBUG"))
+BASELINE = next((m for m in ("rate", "anomaly") if m in sys.argv), None)
+RATE_DAILY_RECORDS = 150      # baseline "rate": most records one user may take in a day
+ANOMALY_QUANTILE = 0.995      # baseline "anomaly": share of normal training requests allowed
+USE_DECOYS = BASELINE is None
 # Real systems ask for proof (like a code sent to your phone) when something looks
 # off, instead of locking you out. Set to False to go back to locking.
 USE_PROOF = True
-USE_DEVICE_CHECK = True  # new computers must pass a phone-code check first
+USE_DEVICE_CHECK = BASELINE is None  # new computers must pass a phone-code check first
 FREE_UNFAMILIAR_PER_DAY = 3  # new customers a day anyone may open without a check
 COMPANY_FREE_PER_DAY = 8     # ...but across the whole company, at most this many a day
 MAX_UNANSWERED_CHECKS = 4    # phone-code checks ignored within 24 h before an account is treated as caught
@@ -106,9 +116,25 @@ def start_learning():
 _snapshot = {}  # habits as learned, so each test starts from the same place
 
 
+_baseline_rows = []
+_forest = None
+_forest_cut = None
+
+
+def _fit_anomaly_detector():
+    global _forest, _forest_cut
+    from sklearn.ensemble import IsolationForest
+    import numpy as np
+    _forest = IsolationForest(n_estimators=200, random_state=0).fit(np.array(_baseline_rows))
+    scores = -_forest.score_samples(np.array(_baseline_rows))
+    _forest_cut = float(np.quantile(scores, ANOMALY_QUANTILE))
+
+
 def finish_learning():
     global learning
     learning = False
+    if BASELINE == "anomaly":
+        _fit_anomaly_detector()
     for username, days in daily_records.items():
         usual_busiest_day[username] = max(days.values())
     for username, seen in customers_seen.items():
@@ -146,7 +172,7 @@ def free_unfamiliar_ok(username, count):
 
 def check_asked(username):
     """Real staff answer the code; an attacker can't, so ignored checks add up."""
-    if not GUARD_ON:
+    if not GUARD_ON or BASELINE:
         return
     now = clock()
     asked = checks_asked[username]
@@ -215,6 +241,34 @@ def check(username, action, amount, offset=0, verified=False):
         del locked[username]
 
     if action != "get_customers":
+        return "allow", "ok"
+
+    if BASELINE in ("rate", "anomaly"):
+        requests = recent_requests[username]
+        _forget_older_than(requests, 60, now)
+        requests.append(now)
+        taken = records_taken[username]
+        _forget_older_than(taken, 600, now, get_time=lambda item: item[0])
+        _, day = hour_and_day(now)
+        if (len(requests) > MAX_REQUESTS_PER_MINUTE or amount > MAX_PER_REQUEST
+                or sum(n for _, n in taken) + amount > MAX_PER_10_MINUTES
+                or daily_records[username][day] + amount > RATE_DAILY_RECORDS):
+            return "block", "rate limit"
+    if BASELINE == "rate":
+        return "allow", "ok"
+    if BASELINE == "anomaly":
+        if learning:
+            _baseline_rows.append(list(risk.LAST_ROW))
+            return "allow", "ok"
+        if _forest is not None:
+            import numpy as np
+            _s = float(-_forest.score_samples(np.array([risk.LAST_ROW]))[0])
+            if _DEBUG:
+                print("ANOM", username, int(now // 86400), [round(x, 2) for x in risk.LAST_ROW], round(_s, 3), round(_forest_cut, 3), _s > _forest_cut)
+            if _s > _forest_cut:
+                decision = _suspicious(username, "anomaly detector", verified)
+                if decision:
+                    return decision
         return "allow", "ok"
 
     # ---- Stage 1: hard limits ----
@@ -304,6 +358,8 @@ def record_taken(username, customer_ids):
     _, day = hour_and_day(now)
     daily_records[username][day] += len(customer_ids)
     customers_seen[username].update(customer_ids)
+    if BASELINE:
+        return "allow", "ok"
 
     # Staff mostly handle the same customers. Many unfamiliar ones in a day
     # means someone is collecting records they have no reason to see.

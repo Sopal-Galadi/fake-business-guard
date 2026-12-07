@@ -210,7 +210,7 @@ def customers():
 
     # Customers this person doesn't normally handle are shown masked, unless
     # they've recently proved who they are.
-    hide = guard.GUARD_ON and guard.USE_PROOF and not verified
+    hide = guard.GUARD_ON and guard.USE_PROOF and not verified and not guard.BASELINE
     unfamiliar = [row for row in rows if not guard.is_familiar(username, row["id"])]
     # A few new customers a day is normal work, so they're shown without a check.
     if hide and unfamiliar and guard.free_unfamiliar_ok(username, len(unfamiliar)):

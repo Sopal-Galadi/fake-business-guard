@@ -329,7 +329,7 @@ if guard.GUARD_ON:
           f"{per_week(proof_way):.1f} phone-code checks per person per week\n")
 
 # Save everything for dashboard.html to replay.
-mode = "on" if guard.GUARD_ON else "off"
+mode = guard.BASELINE or ("on" if guard.GUARD_ON else "off")
 data = json.dumps({"tests": timelines, "passed": sum(results), "total": len(results),
                    "friction": friction,
                    "updated": datetime.now().strftime("%b %d, %Y %I:%M %p")})
