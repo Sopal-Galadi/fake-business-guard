@@ -11,6 +11,8 @@ RUN_NAME = "fix-full-14b"
 ROUNDS, GAMES, MOVES, PLAN = (2, 8, 60, 5) if MODE == "quick" else (4, 10, 120, 3)
 PARALLEL = 4               # attacks played at the same time on Kaggle's GPUs
 REPO = "Sopal-Galadi/fake-business-guard"
+TASK = "cert"              # "cert": public-dataset benchmark (CPU only); "attack": the AI attacker above
+
 
 # 1. Get the code (the token stays in this notebook's memory only, never printed or saved)
 import os, subprocess
@@ -21,6 +23,29 @@ subprocess.run(["git", "-C", "/kaggle/working/lab", "remote", "set-url", "origin
 os.chdir("/kaggle/working/lab")
 subprocess.run("pip install -q flask faker", shell=True, check=True)
 print("Code ready")
+
+if TASK == "cert":
+    # Public-dataset benchmark: no GPU or AI model needed. Results go to the results branch.
+    import base64, json, urllib.request
+    subprocess.run("pip install -q pandas scikit-learn", shell=True, check=True)
+    subprocess.run(["python", "benchmark_cert.py", "/kaggle/input", "--out",
+                    "/kaggle/working/cert_benchmark.json"], check=True)
+    body = open("/kaggle/working/cert_benchmark.json", "rb").read()
+    api = f"https://api.github.com/repos/{REPO}/contents/runs/cert-benchmark/cert_benchmark.json"
+    headers = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/vnd.github+json"}
+    sha = None
+    try:
+        sha = json.load(urllib.request.urlopen(urllib.request.Request(api + "?ref=results", headers=headers)))["sha"]
+    except Exception:
+        pass
+    payload = {"message": "cert benchmark results", "branch": "results",
+               "content": base64.b64encode(body).decode()}
+    if sha:
+        payload["sha"] = sha
+    urllib.request.urlopen(urllib.request.Request(api, data=json.dumps(payload).encode(),
+                                                  headers=headers, method="PUT"))
+    print("Saved to results branch: runs/cert-benchmark/cert_benchmark.json")
+    raise SystemExit(0)
 
 # 2. Install the local AI model runner and download the attacker model (~9 GB)
 # The installer needs zstd (and lspci to find the GPU), which Kaggle's image may lack.
