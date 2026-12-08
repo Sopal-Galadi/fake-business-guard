@@ -83,3 +83,10 @@ Three new tests (attacker_stage5.py): lockout, code flood, learning poison.
   restrictions (least privilege) can reduce it further.
 - Re-tuning the settings was tried again: no safe gain (FREE_UNFAMILIAR_PER_DAY=2 steals
   fewer open records but lets hidden attacks steal more, so the safety gate rejects it).
+
+## Final 14B AI attacker run on the final guard (Dec 8)
+Run `final-14b` (3 rounds x 10 attacks, qwen2.5:14b, level 2): real records stolen per
+attack averaged 4.5 (rounds 4.5, 3.3, 5.6; max 10 of 500 customers). Earlier run
+`fix-full-14b` (before the final tuning and stage 5 fixes) averaged 3.15. The difference is
+within round-to-round noise (rounds range 1.3 to 5.6), so the honest claim is 3 to 5 records per attack,
+not "about 3". Before the fixes it was 8 to 11 (`bigger-model`).
