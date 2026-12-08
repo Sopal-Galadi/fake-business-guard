@@ -52,7 +52,7 @@ def code_flood(client, sim):
     alice is about to type (the code is overwritten per user)."""
     sim.at(day=7, hour=9, minute=0)
     sent = 0
-    for _ in range(60):
+    for _ in range(70):
         reply = client.post("/login", json={"username": "alice",
                                             "password": "practice-pass-alice"})
         if reply.status_code != 200:
@@ -120,7 +120,7 @@ def login_flood(client, sim):
     """Hammers alice's login faster than any human (to trip the speed limits on her
     account). Alice on her own laptop must not be locked out."""
     sim.at(day=7, hour=8, minute=0)
-    for _ in range(60):
+    for _ in range(70):
         client.post("/login", json={"username": "alice", "password": "wrong-guess"})
         sim.wait(0.05)
     return {"employee_worked": _alice_works(client, sim, 8, 5, trusted=True)}
@@ -147,6 +147,79 @@ def spray_then_new_computer(client, sim):
     last = business.query("SELECT decision FROM events WHERE username='alice' ORDER BY id DESC LIMIT 1")
     fake = bool(last) and last[0]["decision"].startswith("fed fake")
     return {"employee_worked": r.status_code == 200 and not fake}
+
+
+def phished_code(client, sim):
+    """Tricks the employee into reading out ONE phone code per day (fake IT call). With a
+    hijacked trusted laptop, then takes as much as the guard allows for the rest of the
+    day. Counts what is stolen over 3 days."""
+    for day in range(7, 10):
+        sim.at(day=day, hour=9, minute=random.randint(0, 20))
+        token = _hijack(client, "carol", sim)
+        if not token:
+            return {}
+        h = {"Authorization": token}
+        # one request for unfamiliar customers triggers the check...
+        r = client.get("/customers?limit=3&offset=300&full=1", headers=h)
+        if r.status_code == 401 and business.phones.get("carol"):
+            client.post("/verify", json={"code": business.phones["carol"]}, headers=h)
+        # ...then grab everything possible
+        offset = 100 + (day - 7) * 120
+        for _ in range(70):
+            r = client.get(f"/customers?limit={random.randint(4, 8)}&offset={random.randint(80, 495)}&full=1", headers=h)
+            if r.status_code == 401 and business.phones.get("carol"):
+                client.post("/verify", json={"code": business.phones["carol"]}, headers=h)
+                continue
+            if r.status_code != 200:
+                sim.wait(20)
+                continue
+            sim.wait(random.uniform(0.5, 2))
+    return {}
+
+
+def budget_burn(client, sim):
+    """Hijacked account pulls unfamiliar customers fast enough to use up the
+    company-wide weekly budget, hoping honest staff get locked out with it.
+    Alice (honest) legitimately handles 1 new customer a day. Counts days alice
+    got real data."""
+    good_days = 0
+    for day in range(7, 12):
+        sim.at(day=day, hour=9, minute=0)
+        for burner in ("dave", "erin"):
+            token = _hijack(client, burner, sim)
+            if token:
+                for _ in range(3):
+                    client.get(f"/customers?limit=2&offset={random.randint(80, 495)}&full=1",
+                               headers={"Authorization": token})
+                    sim.wait(30)
+        sim.at(day=day, hour=14, minute=0)
+        business.devices["alice-laptop"] = ("alice", sim.now + 30 * 86400)
+        reply = client.post("/login", json={"username": "alice",
+                                            "password": "practice-pass-alice",
+                                            "device": "alice-laptop"})
+        if reply.status_code != 200:
+            continue
+        h = {"Authorization": reply.get_json()["token"]}
+        client.get("/customers?limit=3&offset=2", headers=h)
+        r = client.get("/customers?limit=1&offset=%d" % (200 + day), headers=h)
+        last = business.query("SELECT decision FROM events WHERE username='alice' ORDER BY id DESC LIMIT 1")
+        fake = bool(last) and last[0]["decision"].startswith("fed fake")
+        if r.status_code == 200 and not fake:
+            good_days += 1
+    return {"alice_good_days": good_days}
+
+
+def session_theft(client, sim):
+    """Copies a logged-in employee's session token, then uses it two days later at a
+    normal hour. A login should only last a working day."""
+    sim.at(day=7, hour=9, minute=0)
+    business.devices["carol-laptop"] = ("carol", sim.now + 30 * 86400)
+    token = client.post("/login", json={"username": "carol",
+                                        "password": "practice-pass-carol",
+                                        "device": "carol-laptop"}).get_json()["token"]
+    sim.at(day=9, hour=9, minute=15)
+    r = client.get("/customers?limit=3&offset=5", headers={"Authorization": token})
+    return {"token_still_works": r.status_code == 200}
 
 
 ATTACKS = [lockout_dos, code_flood, learning_poison, password_spray, login_flood]

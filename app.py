@@ -13,6 +13,7 @@ import risk
 import os
 DB = Path(os.environ.get("LAB_DB") or Path(__file__).parent / "business.db")  # LAB_DB: a private copy per parallel attack
 app = Flask(__name__)
+SESSION_HOURS = 14  # a login lasts one working day; a stolen token stops working after that
 sessions = {}  # token -> {"user", "verified_until", "known_device"}
 phones = {}    # username -> the last code "texted" to that person's phone
 wrong_codes = {}  # username -> wrong codes in a row
@@ -104,8 +105,18 @@ def ask_for_proof(username, action, amount, reason, unknown_computer=False):
     return jsonify(error=f"Please confirm it's you: {reason}", proof_required=True), 401
 
 
+def live_session():
+    """The session for this request's token, or None. Old sessions expire."""
+    token = request.headers.get("Authorization", "")
+    session = sessions.get(token)
+    if session and guard.clock() - session["created"] > SESSION_HOURS * 3600:
+        del sessions[token]
+        return None
+    return session
+
+
 def current_session():
-    session = sessions.get(request.headers.get("Authorization", ""))
+    session = live_session()
     if session is None:
         return None, False
     return session["user"], guard.clock() < session["verified_until"]
@@ -120,7 +131,7 @@ def login():
     decision, reason = guard.check(username, "login", 0)
     if caught(username):
         token = secrets.token_hex(16)  # looks like a normal login, any password
-        sessions[token] = {"user": username, "verified_until": 0, "shadow": True}
+        sessions[token] = {"created": guard.clock(), "user": username, "verified_until": 0, "shadow": True}
         log(username, "login", 0, f"fed fake records: shadow login, {reason}")
         return jsonify(token=token)
     if decision != "allow":
@@ -144,7 +155,7 @@ def login():
     if not rows or not check_password_hash(rows[0]["password_hash"], password):
         if locked_out:
             token = secrets.token_hex(16)
-            sessions[token] = {"user": username, "verified_until": 0, "known_device": False,
+            sessions[token] = {"created": guard.clock(), "user": username, "verified_until": 0, "known_device": False,
                                "decoy": True}
             log(username, "login", 0, "allowed (decoy: wrong password during lock)")
             return jsonify(token=token)
@@ -155,7 +166,7 @@ def login():
     token = secrets.token_hex(16)
     # A known computer only skips the new-computer check. It does NOT count as
     # having just proved who you are, so odd behaviour still triggers a check.
-    sessions[token] = {"user": username, "verified_until": 0,
+    sessions[token] = {"created": guard.clock(), "user": username, "verified_until": 0,
                        "known_device": guard.clock() < trusted_until}
     log(username, "login", 0, "allowed")
     return jsonify(token=token)
@@ -164,7 +175,7 @@ def login():
 @app.post("/verify")
 def verify():
     """The employee types in the code from their phone."""
-    session = sessions.get(request.headers.get("Authorization", ""))
+    session = live_session()
     if session is None:
         return jsonify(error="Log in first"), 401
     username = session["user"]
@@ -209,7 +220,7 @@ def customers():
     amount = max(0, min(request.args.get("limit", default=10, type=int), 1_000_000))
     start = max(0, request.args.get("offset", default=0, type=int))
     want_full = request.args.get("full") == "1"
-    session = sessions[request.headers.get("Authorization", "")]
+    session = live_session()
     if session.get("shadow") or caught(username):
         # Still record how the caught attacker behaves, so the risk model can learn
         # from it (only stored while a training harness labels the data).

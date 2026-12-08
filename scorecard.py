@@ -310,6 +310,19 @@ for attack in (attacker_stage5.lockout_dos, attacker_stage5.code_flood,
         ok = out["codes_sent"] <= 5
         print(f"{'Code flood':<22} {'PASS' if ok else 'FAIL':<12} phone codes sent to employee: {out['codes_sent']} (limit 5)")
     results.append(ok)
+for attack in (attacker_stage5.budget_burn, attacker_stage5.session_theft):
+    guard.reset(keep_habits=True)
+    clear_log()
+    out = attack(client, sim)
+    if attack.__name__ == "budget_burn":
+        ok = out["alice_good_days"] == 5
+        print(f"{'Budget burn':<22} {'PASS' if ok else 'FAIL':<12} honest employee worked {out['alice_good_days']} of 5 days")
+    else:
+        ok = not out["token_still_works"]
+        print(f"{'Stolen session':<22} {'PASS' if ok else 'FAIL':<12} 2-day-old token still works: {out['token_still_works']}")
+    results.append(ok)
+guard.reset(keep_habits=True)
+attack_row(attacker_stage5.phished_code, lambda: attacker_stage5.phished_code(client, sim), 5)
 guard.reset()
 attack_row(attacker_stage5.learning_poison, lambda: attacker_stage5.learning_poison(client, sim), 5)
 learn_normal_week()
