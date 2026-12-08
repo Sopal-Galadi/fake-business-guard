@@ -61,3 +61,25 @@ tune.py: coordinate descent over 7 guard numbers; keeps a change only if open-at
 Kept: COMPANY_FREE_PER_DAY 8 -> 6, COMPANY_UNFAMILIAR_PER_WEEK 60 -> 40. Open stolen 272/269/269 -> 237/244/234 (about 10-13% fewer), hidden unchanged (76->74, 5->5, 61->61), checks 0.75 -> 0.85/person/week.
 Rejected: FREE_UNFAMILIAR_PER_DAY 2 (open down but hidden 50 -> 81, i.e. overfitting), COMPANY_FREE_PER_DAY 4 (checks 1.3).
 Canaries: existing decoys already catch anything that touches them, and our attacker never reads record text, so canaries would add little here; skipped.
+
+## Stage 5: attacks on the guard itself (Dec 8)
+Three new tests (attacker_stage5.py): lockout, code flood, learning poison.
+- Found two real weaknesses. (1) Anyone with a stolen password could get the real
+  employee silently locked out and fed fake records: wrong phone codes from an
+  unknown computer locked the account for 24h, and four ignored codes (caused by
+  unknown computers) marked it "caught" for good. (2) Spamming logins overwrote the
+  code the employee was about to type.
+- Fixes: wrong codes or ignored checks from an UNKNOWN computer no longer touch the
+  real employee (that computer is shut out instead); unknown-computer texts are
+  rationed to 3/hour; the last 3 codes stay valid; a shadow session from an unknown
+  computer no longer marks the account as caught.
+- Result: 29 of 30 tests pass (only the perfect mimic still gets through, 80 records).
+  Friction unchanged: 0 days ruined, ~0.8 checks per person per week.
+- Learning poison (attacker active during the learning week) stole 3 records after
+  learning, so it did not work.
+- Device attestation does NOT help against the perfect mimic: the thief already has the
+  employee's own trusted computer (that is the attack). Its loss is capped at that one
+  employee's own customers (80 of 500). Only a real pilot or per-record access
+  restrictions (least privilege) can reduce it further.
+- Re-tuning the settings was tried again: no safe gain (FREE_UNFAMILIAR_PER_DAY=2 steals
+  fewer open records but lets hidden attacks steal more, so the safety gate rejects it).
