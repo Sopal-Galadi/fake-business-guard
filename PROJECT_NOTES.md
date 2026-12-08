@@ -90,3 +90,14 @@ attack averaged 4.5 (rounds 4.5, 3.3, 5.6; max 10 of 500 customers). Earlier run
 `fix-full-14b` (before the final tuning and stage 5 fixes) averaged 3.15. The difference is
 within round-to-round noise (rounds range 1.3 to 5.6), so the honest claim is 3 to 5 records per attack,
 not "about 3". Before the fixes it was 8 to 11 (`bigger-model`).
+
+## More attacks on the guard, and a rejected idea (Dec 8)
+- Added password spray, login flood and spray-then-new-laptop tests (now 33 tests; 32 pass,
+  perfect mimic is the one miss). Spray + new laptop exposed a real bug: after many wrong
+  passwords the real employee on a new computer silently got fake data for an hour.
+  Fixed: during the lock every unknown computer gets a session that must pass the phone
+  check; a wrong password gets an identical-looking dead-end, so guessers learn nothing.
+- Tried a weekly cap on free new customers per person. It looked better on seed 7
+  (open 266->247, hidden 50->27) but on seeds 1, 2, 3 it changed nothing and cost
+  slightly more phone checks (0.85->0.9). Rejected as noise. tune.py START now matches
+  the current guard settings.
