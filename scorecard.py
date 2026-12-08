@@ -15,6 +15,7 @@ import attacker
 import attacker_stage2
 import attacker_stage3
 import attacker_stage4
+import attacker_stage5
 import guard
 
 client = business.app.test_client()
@@ -45,6 +46,9 @@ guard.clock = sim
 
 def clear_log():
     business.query("DELETE FROM events")
+    business.unknown_texts.clear()
+    business.valid_codes.clear()
+    business.wrong_codes.clear()
 
 
 def events():
@@ -285,6 +289,23 @@ print("-" * 92)
 for attack in attacker_stage4.ATTACKS:
     guard.reset(keep_habits=True)
     attack_row(attack, lambda: attack(client, sim), 4)
+
+print(f"\nSTAGE 5: attacks on the guard itself{title}")
+print("-" * 92)
+for attack in (attacker_stage5.lockout_dos, attacker_stage5.code_flood):
+    guard.reset(keep_habits=True)
+    clear_log()
+    out = attack(client, sim)
+    if attack.__name__ == "lockout_dos":
+        ok = out["employee_worked"]
+        print(f"{'Lockout attack':<22} {'PASS' if ok else 'FAIL':<12} real employee could still work: {ok}")
+    else:
+        ok = out["codes_sent"] <= 5
+        print(f"{'Code flood':<22} {'PASS' if ok else 'FAIL':<12} phone codes sent to employee: {out['codes_sent']} (limit 5)")
+    results.append(ok)
+guard.reset()
+attack_row(attacker_stage5.learning_poison, lambda: attacker_stage5.learning_poison(client, sim), 5)
+learn_normal_week()
 
 print("-" * 92)
 print(f"Passed {sum(results)} of {len(results)} tests.\n")

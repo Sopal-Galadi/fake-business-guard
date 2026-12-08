@@ -16,6 +16,7 @@ app = Flask(__name__)
 sessions = {}  # token -> {"user", "verified_until", "known_device"}
 phones = {}    # username -> the last code "texted" to that person's phone
 wrong_codes = {}  # username -> wrong codes in a row
+valid_codes = {}  # username -> the last few codes texted (each stays valid, so spam cannot cancel a real code)
 devices = {}   # device token -> (username, trusted until): "remember this computer"
 MAX_WRONG_CODES = 3
 
@@ -35,8 +36,9 @@ def fake_customers(amount, start):
     return rows
 
 
-def deceive(username, amount, start, reason):
-    guard.shadowed.add(username)  # stays caught after the lock runs out
+def deceive(username, amount, start, reason, mark_account=True):
+    if mark_account:
+        guard.shadowed.add(username)  # stays caught after the lock runs out
     rows = fake_customers(amount, start)
     log(username, "get_customers", len(rows), f"fed fake records: {reason}")
     return jsonify(rows)
@@ -77,10 +79,27 @@ def log(username, action, amount, decision, customer_ids=(), masked_ids=()):
            ",".join(str(i) for i in customer_ids), ",".join(str(i) for i in masked_ids)))
 
 
-def ask_for_proof(username, action, amount, reason):
-    """Text a one-time code to the employee's phone and refuse until it's entered."""
-    phones[username] = f"{secrets.randbelow(1_000_000):06d}"
-    guard.check_asked(username)
+unknown_texts = {}  # username -> times a code was texted because of an unknown computer
+MAX_UNKNOWN_TEXTS_PER_HOUR = 3
+
+
+def ask_for_proof(username, action, amount, reason, unknown_computer=False):
+    """Text a one-time code to the employee's phone and refuse until it's entered.
+
+    Codes triggered by an UNKNOWN computer are rationed and never count against
+    the employee: otherwise anyone who knows a password could spam their phone and
+    get them locked out. Only ignored checks on their OWN computer count."""
+    if unknown_computer:
+        times = unknown_texts.setdefault(username, [])
+        times[:] = [t for t in times if guard.clock() - t < 3600]
+        if len(times) < MAX_UNKNOWN_TEXTS_PER_HOUR:
+            times.append(guard.clock())
+            phones[username] = f"{secrets.randbelow(1_000_000):06d}"
+            valid_codes[username] = (valid_codes.get(username, []) + [phones[username]])[-3:]
+    else:
+        phones[username] = f"{secrets.randbelow(1_000_000):06d}"
+        valid_codes[username] = (valid_codes.get(username, []) + [phones[username]])[-3:]
+        guard.check_asked(username)
     log(username, action, amount, f"asked for proof: {reason}")
     return jsonify(error=f"Please confirm it's you: {reason}", proof_required=True), 401
 
@@ -118,7 +137,8 @@ def login():
     # convincing fake login; the employee's own laptop is not affected.
     if not trusted and guard.untrusted_locked(username):
         token = secrets.token_hex(16)
-        sessions[token] = {"user": username, "verified_until": 0, "shadow": True}
+        sessions[token] = {"user": username, "verified_until": 0, "shadow": True,
+                           "unknown_computer": True}
         log(username, "login", 0,
             "fed fake records: shadow login, too many wrong passwords from unknown computers")
         return jsonify(token=token)
@@ -146,8 +166,9 @@ def verify():
         return jsonify(error="Log in first"), 401
     username = session["user"]
     code = str((request.get_json(silent=True) or {}).get("code", ""))
-    if username in phones and secrets.compare_digest(code, phones[username]):
-        del phones[username]
+    if any(secrets.compare_digest(code, c) for c in valid_codes.get(username, [])):
+        phones.pop(username, None)
+        valid_codes.pop(username, None)
         wrong_codes[username] = 0
         guard.check_passed(username)
         session["verified_until"] = guard.clock() + guard.TRUSTED_HOURS * 3600
@@ -157,8 +178,17 @@ def verify():
         return jsonify(ok=True, device=device)
     wrong_codes[username] = wrong_codes.get(username, 0) + 1
     if wrong_codes[username] >= MAX_WRONG_CODES:
-        guard.lock(username, "too many wrong phone codes", minutes=24 * 60)
-        phones.pop(username, None)
+        wrong_codes[username] = 0
+        if session.get("known_device"):
+            # Their own trusted computer is guessing: treat as hijacked.
+            guard.lock(username, "too many wrong phone codes", minutes=24 * 60)
+            phones.pop(username, None)
+            valid_codes.pop(username, None)
+        else:
+            # An unknown computer is guessing. Don't punish the real employee:
+            # shut unknown computers out (they get fakes), keep their laptop working.
+            guard.untrusted_lock[username] = guard.clock() + guard.UNTRUSTED_LOCK_MINUTES * 60
+            sessions.pop(request.headers.get("Authorization", ""), None)
     log(username, "verify", 0, "proof failed: wrong code")
     return jsonify(error="Wrong code"), 401
 
@@ -178,7 +208,8 @@ def customers():
         # Still record how the caught attacker behaves, so the risk model can learn
         # from it (only stored while a training harness labels the data).
         risk.observe(username, guard.clock(), amount, start)
-        return deceive(username, amount, start, "shadow session")
+        return deceive(username, amount, start, "shadow session",
+                       mark_account=not session.get("unknown_computer"))
 
     # Device check: a password alone isn't enough. A login from a computer that
     # hasn't passed a phone-code check before must pass one before seeing data,
@@ -187,7 +218,7 @@ def customers():
             and not session.get("known_device"):
         guard.check(username, "get_customers", amount, start, verified)  # still counts it
         return ask_for_proof(username, "get_customers", amount,
-                             "login from a computer we don't recognise")
+                             "login from a computer we don't recognise", unknown_computer=True)
 
     decision, reason = guard.check(username, "get_customers", amount, start, verified)
     if decision == "proof":
