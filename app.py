@@ -133,18 +133,21 @@ def login():
     trusted_until = device[1] if device and device[0] == username else 0
     trusted = guard.clock() < trusted_until
 
-    # After too many wrong guesses from unknown computers, unknown computers get a
-    # convincing fake login; the employee's own laptop is not affected.
-    if not trusted and guard.untrusted_locked(username):
-        token = secrets.token_hex(16)
-        sessions[token] = {"user": username, "verified_until": 0, "shadow": True,
-                           "unknown_computer": True}
-        log(username, "login", 0,
-            "fed fake records: shadow login, too many wrong passwords from unknown computers")
-        return jsonify(token=token)
+    # After too many wrong guesses from unknown computers, every unknown computer is
+    # treated the same whatever it types: it gets a session that must pass the phone
+    # check. A correct password is a real session; a wrong one is a dead-end decoy that
+    # looks identical. So a guesser learns nothing, and the real employee on a new
+    # computer can still get in with their phone code.
+    locked_out = not trusted and guard.untrusted_locked(username)
 
     rows = query("SELECT password_hash FROM staff WHERE username = ?", (username,))
     if not rows or not check_password_hash(rows[0]["password_hash"], password):
+        if locked_out:
+            token = secrets.token_hex(16)
+            sessions[token] = {"user": username, "verified_until": 0, "known_device": False,
+                               "decoy": True}
+            log(username, "login", 0, "allowed (decoy: wrong password during lock)")
+            return jsonify(token=token)
         guard.wrong_password(username, trusted)
         log(username, "login", 0, "wrong password")
         return jsonify(error="Wrong username or password"), 401
@@ -166,6 +169,9 @@ def verify():
         return jsonify(error="Log in first"), 401
     username = session["user"]
     code = str((request.get_json(silent=True) or {}).get("code", ""))
+    if session.get("decoy"):
+        log(username, "verify", 0, "proof failed: wrong code (decoy session)")
+        return jsonify(error="Wrong code"), 401
     if any(secrets.compare_digest(code, c) for c in valid_codes.get(username, [])):
         phones.pop(username, None)
         valid_codes.pop(username, None)
@@ -217,6 +223,10 @@ def customers():
     if guard.GUARD_ON and guard.USE_DEVICE_CHECK and not verified \
             and not session.get("known_device"):
         guard.check(username, "get_customers", amount, start, verified)  # still counts it
+        if session.get("decoy"):
+            log(username, "get_customers", amount, "asked for proof: decoy session")
+            return jsonify(error="Please confirm it's you: login from a computer we don't recognise",
+                           proof_required=True), 401
         return ask_for_proof(username, "get_customers", amount,
                              "login from a computer we don't recognise", unknown_computer=True)
 

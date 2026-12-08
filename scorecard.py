@@ -292,13 +292,20 @@ for attack in attacker_stage4.ATTACKS:
 
 print(f"\nSTAGE 5: attacks on the guard itself{title}")
 print("-" * 92)
-for attack in (attacker_stage5.lockout_dos, attacker_stage5.code_flood):
+for attack in (attacker_stage5.lockout_dos, attacker_stage5.code_flood,
+               attacker_stage5.password_spray, attacker_stage5.login_flood,
+               attacker_stage5.spray_then_new_computer):
     guard.reset(keep_habits=True)
     clear_log()
     out = attack(client, sim)
     if attack.__name__ == "lockout_dos":
         ok = out["employee_worked"]
         print(f"{'Lockout attack':<22} {'PASS' if ok else 'FAIL':<12} real employee could still work: {ok}")
+    elif attack.__name__ in ("password_spray", "login_flood", "spray_then_new_computer"):
+        ok = out["employee_worked"]
+        label = {"password_spray": "Password spray", "login_flood": "Login flood",
+                 "spray_then_new_computer": "Spray + new laptop"}[attack.__name__]
+        print(f"{label:<22} {'PASS' if ok else 'FAIL':<12} real employee could still work: {ok}")
     else:
         ok = out["codes_sent"] <= 5
         print(f"{'Code flood':<22} {'PASS' if ok else 'FAIL':<12} phone codes sent to employee: {out['codes_sent']} (limit 5)")

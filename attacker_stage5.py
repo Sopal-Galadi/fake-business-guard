@@ -88,4 +88,65 @@ def learning_poison(client, sim):
     return {}
 
 
-ATTACKS = [lockout_dos, code_flood, learning_poison]
+def _alice_works(client, sim, hour=9, minute=30, trusted=True):
+    """Alice tries to start work. Returns True only if she gets REAL data."""
+    sim.at(day=7, hour=hour, minute=minute)
+    body = {"username": "alice", "password": "practice-pass-alice"}
+    if trusted:
+        business.devices["alice-laptop"] = ("alice", sim.now + 30 * 86400)
+        body["device"] = "alice-laptop"
+    reply = client.post("/login", json=body)
+    if reply.status_code != 200:
+        return False
+    token = reply.get_json()["token"]
+    ok = client.get("/customers?limit=4&offset=3", headers={"Authorization": token}).status_code
+    last = business.query("SELECT decision FROM events WHERE username='alice' ORDER BY id DESC LIMIT 1")
+    fake = bool(last) and last[0]["decision"].startswith("fed fake")
+    return ok == 200 and not fake
+
+
+def password_spray(client, sim):
+    """Guesses wrong passwords for alice from unknown computers all morning. Alice
+    must still be able to work on her own laptop AND on a new computer after proving
+    it is her (a trip, a new laptop)."""
+    sim.at(day=7, hour=8, minute=0)
+    for _ in range(40):
+        client.post("/login", json={"username": "alice", "password": "wrong-guess"})
+        sim.wait(1)
+    return {"employee_worked": _alice_works(client, sim, 9, 30, trusted=True)}
+
+
+def login_flood(client, sim):
+    """Hammers alice's login faster than any human (to trip the speed limits on her
+    account). Alice on her own laptop must not be locked out."""
+    sim.at(day=7, hour=8, minute=0)
+    for _ in range(60):
+        client.post("/login", json={"username": "alice", "password": "wrong-guess"})
+        sim.wait(0.05)
+    return {"employee_worked": _alice_works(client, sim, 8, 5, trusted=True)}
+
+
+def spray_then_new_computer(client, sim):
+    """Spray alice's password all morning, then alice (travelling, new laptop) logs in
+    and types the code from her phone. She must get real data."""
+    sim.at(day=7, hour=8, minute=0)
+    for _ in range(40):
+        client.post("/login", json={"username": "alice", "password": "wrong-guess"})
+        sim.wait(1)
+    sim.at(day=7, hour=9, minute=30)
+    reply = client.post("/login", json={"username": "alice",
+                                        "password": "practice-pass-alice"})
+    if reply.status_code != 200:
+        return {"employee_worked": False}
+    token = reply.get_json()["token"]
+    h = {"Authorization": token}
+    first = client.get("/customers?limit=4&offset=3", headers=h)
+    if first.status_code == 401 and business.phones.get("alice"):
+        client.post("/verify", json={"code": business.phones["alice"]}, headers=h)
+    r = client.get("/customers?limit=4&offset=3", headers=h)
+    last = business.query("SELECT decision FROM events WHERE username='alice' ORDER BY id DESC LIMIT 1")
+    fake = bool(last) and last[0]["decision"].startswith("fed fake")
+    return {"employee_worked": r.status_code == 200 and not fake}
+
+
+ATTACKS = [lockout_dos, code_flood, learning_poison, password_spray, login_flood]
