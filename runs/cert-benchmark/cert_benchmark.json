@@ -1,0 +1,27 @@
+{
+ "user_days": 42893,
+ "bad_days": 868,
+ "results": [
+  {
+   "detector": "plain rate limit (accesses per day)",
+   "false_alarm_budget": 0.01,
+   "normal_days_flagged": 0.008209399167162403,
+   "bad_days_caught": 0.001152073732718894,
+   "bad_users_caught": "1 of 54"
+  },
+  {
+   "detector": "off-the-shelf anomaly detector (IsolationForest)",
+   "false_alarm_budget": 0.01,
+   "normal_days_flagged": 0.009970255800118977,
+   "bad_days_caught": 0.00576036866359447,
+   "bad_users_caught": "5 of 54"
+  },
+  {
+   "detector": "guard habit rules",
+   "false_alarm_budget": 0.01,
+   "normal_days_flagged": 0.00992266508030934,
+   "bad_days_caught": 0.008064516129032258,
+   "bad_users_caught": "6 of 54"
+  }
+ ]
+}

@@ -1,0 +1,4 @@
+Loaded baseline: 5154 requests, model threshold 0.94
+Round 3: [10, 9, 7, 8, 7, 9, 8, 8, 8, 7] -> average 8.1 real records per attack
+All rounds so far: 3.4 -> 11.5 -> 8.1
+Retrained on 1353 AI requests; employee requests wrongly flagged: 3 of 1058
