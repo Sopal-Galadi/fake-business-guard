@@ -101,3 +101,19 @@ not "about 3". Before the fixes it was 8 to 11 (`bigger-model`).
   (open 266->247, hidden 50->27) but on seeds 1, 2, 3 it changed nothing and cost
   slightly more phone checks (0.85->0.9). Rejected as noise. tune.py START now matches
   the current guard settings.
+
+## White-box red team (Dec 8)
+Read guard.py and app.py looking for gaps; wrote attacks for each (attacker_stage5.py).
+- phished_code: attacker gets one real phone code a day (fake IT call) on a hijacked
+  trusted laptop. Result: 20 records (4% of customers) before the daily unfamiliar cap locks
+  the account. The hard caps still hold after proof.
+- budget_burn: use up the company weekly unfamiliar budget so honest staff get locked
+  out. Not feasible: the attackers get caught before they can burn it; honest employee
+  worked 5 of 5 days.
+- session_theft: a logged-in token reused two days later. Sessions used to last forever;
+  now they expire after 14 hours. Test added.
+- Fuzzed all endpoints with malformed input: no crashes (no 500s).
+- hijacked_team's 98 records are mostly the four employees' own customers (inherent, same
+  as the perfect mimic), not unfamiliar leakage.
+Now 36 tests, 35 pass (perfect mimic is the one miss). Friction unchanged (0.8 checks per
+person per week, 0 days ruined).
